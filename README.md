@@ -128,6 +128,8 @@ sudo docker compose exec web uv run manage.py <command>
 
 - `ingest_candidates [--cutoff N] [--full] [--settle-seconds S]` — ingest LAST alert JSON from the transients dir. Runs every 5 min under a Redis lock (overlapping runs no-op) and a filesystem mtime watermark (skips the DB scan when nothing new landed); `--settle-seconds` (default 60) ignores files still being written. Forced photometry is enqueued to the `worker`, not run inline. `--full` ignores the watermark (the daily reconcile).
 - `backfill_forced_photometry [--limit N] [--dry-run]` — enqueue ATLAS/ZTF forced-photometry tasks for candidates that don't have ATLAS photometry yet.
+- `build_glade_names [SOURCE]` — build the host-galaxy name lookup from the GLADE+ text file. Needed once per install; until then hosts show as `PGC n` / `GLADE+ n`. Positions and distances come from catsHTM (`/mnt/euclid/catsHTM`).
+- `backfill_host_galaxies [--dry-run]` — find hosts for candidates without one, and fill in or label (photometric or not) the redshifts of the rest. Run after importing a legacy database.
 - `sync_tns_names [--dry-run] [--compare] [--limit N]` — name unnamed candidates from the TNS mirror (`TNS_MIRROR_*` in `.env`). `--compare` also checks existing names against it, writing nothing.
 - `download_tns_public_objects` — download the public TNS catalog.
 - `match_candidates_to_tns [--dry-run]` — match candidates against the local catalog.

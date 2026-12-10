@@ -29,6 +29,7 @@ dependencies = [
     "clickhouse_connect",
     "gunicorn>=26.0.0",
     "tns-mirror-client>=1.1,<2",
+    "h5py>=3.11",
 ]
 
 [dependency-groups]

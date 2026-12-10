@@ -1,183 +1,145 @@
-# Built-in imports
-import os
-from pathlib import Path
+"""Host galaxies from GLADE+, read from the catsHTM catalog tree.
 
-# Third-party imports
-import numpy as np
-import pandas as pd
-from astropy import units as u
-from astropy.coordinates import SkyCoord
+catsHTM splits the sky into triangles ("trixels"). An index file lists them all, each with
+the three great circles that bound it; the galaxies of one trixel are one HDF5 dataset. So a
+search works out which trixels it touches and reads only those.
 
-# Django imports
-from django.conf import settings
-
-# Logging
+catsHTM carries no text columns, so galaxy names come from a separate SQLite file, keyed on
+GLADE's own row number. `manage.py build_glade_names` makes it; without it, names fall back
+to the PGC or GLADE number.
+"""
 import logging
+import sqlite3
+from functools import lru_cache
+from pathlib import Path
+from typing import NamedTuple
+
+import h5py
+import numpy as np
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-# Load the GLADE catalog to memory
-dtype_mapping = {
-    "GWGC": "str",
-    "HyperLEDA": "str",
-    "2MASS": "str",
-    "wiseX": "str",
-    "SDSS-DR16Q": "str",
-}
+# Rows of the trixel index: one column per trixel, whose 1-based position is the trixel's ID.
+INDEX_FIRST_CHILD = 2  # NaN on a leaf; only leaves hold sources
+INDEX_POLES_LON = slice(6, 12, 2)
+INDEX_POLES_LAT = slice(7, 13, 2)
+INDEX_SOURCE_COUNT = 12
 
-GLADE_COLUMNS = [
-    "GLADE_no",
-    "PGC_no",
-    "GWGC",
-    "HyperLEDA",
-    "2MASS",
-    "wiseX",
-    "SDSS-DR16Q",
-    "object_type_flag",
-    "RA",
-    "Dec",
-    "B",
-    "B_err",
-    "B_flag",
-    "B_Abs",
-    "J",
-    "J_err",
-    "H",
-    "H_err",
-    "K",
-    "K_err",
-    "W1",
-    "W1_err",
-    "W2",
-    "W2_err",
-    "W1_flag",
-    "B_J",
-    "B_J_err",
-    "z_helio",
-    "z_cmb",
-    "z_flag",
-    "v_err",
-    "z_err",
-    "d_L",
-    "d_L_err",
-    "dist_flag",
-    "Mstar",
-    "Mstar_err",
-    "Mstar_flag",
-    "merger_rate",
-    "merger_rate_err",
-]
+# Rows of a trixel's sources: one column per galaxy. RA/Dec are in radians.
+COL_RA, COL_DEC, COL_GLADE_NO, COL_PGC = 0, 1, 2, 3
+COL_Z_HELIO, COL_D_L, COL_DIST_FLAG = 22, 27, 29
 
-GLADE_REQUIRED_COLUMNS = [
-    "GWGC",
-    "HyperLEDA",
-    "2MASS",
-    "wiseX",
-    "SDSS-DR16Q",
-    "RA",
-    "Dec",
-    "d_L",
-    "dist_flag",
-    "z_helio",
-]
+# The index is single precision; widen searches by more than its rounding.
+POLE_TOLERANCE = 1e-6
+TRIXELS_PER_FILE = 100
 
-GLADE_CAT_PATH = os.path.join(settings.BASE_DIR, "large_files", "catalogs", "GLADE_for_CAST.csv")
-glade = None  # Global variable to store the GLADE catalog, instead of initializing it every time
+# GLADE's dist_flag: where its redshift and distance come from.
+DIST_FLAG_NONE = 0  # it has neither
+DIST_FLAG_PHOTOMETRIC = 1  # 2 is a measured distance, 3 a spectroscopic redshift
 
 
-def _resolve_glade_path() -> Path:
-    configured_path = Path(GLADE_CAT_PATH)
-    if configured_path.exists():
-        return configured_path
-
-    txt_fallback = configured_path.with_suffix(".txt")
-    if txt_fallback.exists():
-        return txt_fallback
-
-    return configured_path
+def _unit_vectors(lon, lat):
+    return np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], axis=-1)
 
 
-def _looks_like_csv(path: Path) -> bool:
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            return "," in stripped
-    return False
-
-
-def _load_glade_csv(path: Path) -> pd.DataFrame:
-    return pd.read_csv(
-        path,
-        usecols=GLADE_REQUIRED_COLUMNS,
-        dtype=dtype_mapping,
+@lru_cache(maxsize=1)
+def _load_index(catalog_dir: str):
+    """(trixel IDs, bounding poles as [edge, trixel, xyz]) of every trixel with sources."""
+    with h5py.File(Path(catalog_dir) / "GLADEplus_htm.hdf5", "r", locking=False) as index_file:
+        index = index_file["GLADEplus_HTM"][()].astype(float)
+    has_sources = np.isnan(index[INDEX_FIRST_CHILD]) & (index[INDEX_SOURCE_COUNT] > 0)
+    poles = _unit_vectors(
+        index[INDEX_POLES_LON][:, has_sources], index[INDEX_POLES_LAT][:, has_sources]
     )
+    return np.flatnonzero(has_sources) + 1, poles
 
 
-def _load_glade_txt(path: Path) -> pd.DataFrame:
-    return pd.read_csv(
-        path,
-        sep=r"\s+",
-        header=None,
-        names=GLADE_COLUMNS,
-        usecols=GLADE_REQUIRED_COLUMNS,
-        dtype=dtype_mapping,
-        na_values=["null"],
-    )
+def _read_trixel(catalog_dir: str, trixel_id: int):
+    file_id = trixel_id // TRIXELS_PER_FILE * TRIXELS_PER_FILE
+    path = Path(catalog_dir) / f"GLADEplus_htm_{file_id:06d}.hdf5"
+    with h5py.File(path, "r", locking=False) as trixel_file:
+        return trixel_file[f"htm_{trixel_id:06d}"][()]
 
 
-def get_glade():
+def find_nearest_galaxy(ra: float, dec: float, radius_arcsec: float):
+    """Catalog column of the nearest GLADE+ galaxy within the radius, or None."""
+    catalog_dir = str(settings.GLADE_PLUS_DIR)
+    trixel_ids, poles = _load_index(catalog_dir)
+    target = _unit_vectors(np.radians(ra), np.radians(dec))
+    radius = np.radians(radius_arcsec / 3600)
+
+    # Inside a trixel means on the inner side of all three edges. Allowing for the radius may
+    # let in a neighbor needlessly, but never leaves one out.
+    touched = (poles @ target >= -np.sin(radius) - POLE_TOLERANCE).all(axis=0)
+
+    best, best_chord = None, 2 * np.sin(radius / 2)
+    for trixel_id in trixel_ids[touched]:
+        galaxies = _read_trixel(catalog_dir, trixel_id)
+        # Chord length, not the dot product: the latter has no precision at arcseconds.
+        chords = np.linalg.norm(_unit_vectors(galaxies[COL_RA], galaxies[COL_DEC]) - target, axis=1)
+        nearest = chords.argmin()
+        if chords[nearest] <= best_chord:
+            best, best_chord = galaxies[:, nearest], chords[nearest]
+    return best
+
+
+def _galaxy_name(galaxy) -> str:
+    glade_no = int(galaxy[COL_GLADE_NO])
+    names_path = Path(settings.GLADE_NAMES_DB)
+    if names_path.exists():
+        try:
+            connection = sqlite3.connect(f"file:{names_path}?mode=ro&immutable=1", uri=True)
+            try:
+                row = connection.execute(
+                    "SELECT name FROM names WHERE glade_no = ?", (glade_no,)
+                ).fetchone()
+            finally:
+                connection.close()
+            if row:
+                return row[0]
+        except sqlite3.Error as e:
+            logger.warning("Cannot read galaxy names from %s: %s", names_path, e)
+    if not np.isnan(galaxy[COL_PGC]):
+        return f"PGC {int(galaxy[COL_PGC])}"
+    return f"GLADE+ {glade_no}"
+
+
+def _number_or_none(value) -> float | None:
+    return None if np.isnan(value) else float(value)
+
+
+class HostGalaxy(NamedTuple):
+    name: str
+    distance_mpc: float | None  # luminosity distance
+    redshift: float | None
+    redshift_photometric: bool | None  # None without a redshift
+
+
+def associate_galaxy(ra, dec, radius=30.0) -> HostGalaxy | None:
     """
-    Load the GLADE catalog file if not already loaded.
-    Avoids long initialization time of the server, and loads the catalog only when first needed.
-    """
-    global glade
-    if glade is None:
-        glade_path = _resolve_glade_path()
-        logger.info(f"Loading GLADE catalog from {glade_path}...")
-        glade = _load_glade_csv(glade_path) if _looks_like_csv(glade_path) else _load_glade_txt(glade_path)
-    return glade
-
-
-def associate_galaxy(ra, dec, radius=30.0):
-    """
-    Find the galaxy in the catalog that is most likely associated with the given RA, Dec.
+    The GLADE+ galaxy nearest to a position, or None if there is none within the radius.
 
     Parameters:
         ra (float): Right Ascension of the target in degrees.
         dec (float): Declination of the target in degrees.
         radius (float): Search radius in arcseconds.
 
-    Returns:
-        tuple (galaxy name, d_L in Mpc, redshift). (None, None, None) if no galaxy is found within the radius.
+    Raises OSError or KeyError if the catalog cannot be read: that is not "no galaxy".
     """
-    glade = get_glade()
+    galaxy = find_nearest_galaxy(ra, dec, radius)
+    if galaxy is None:
+        logger.info("No galaxy within %s arcsec of RA %s, Dec %s", radius, ra, dec)
+        return None
 
-    # Create a 1 deg^2 area around the target coordinates, for faster SkyCoord match
-    mini_glade = glade[np.logical_and(
-        np.logical_and(glade['RA'] > ra - 0.5, glade['RA'] < ra + 0.5),
-        np.logical_and(glade['Dec'] > dec - 0.5, glade['Dec'] < dec + 0.5)
-    )]
-    if mini_glade.empty:
-        logger.error(f"No galaxy found within {radius} arcseconds for candidate at RA: {ra}, Dec: {dec}.")
-        return None, None, None
-
-    glade_coo = SkyCoord(mini_glade['RA'], mini_glade['Dec'], frame='icrs', unit='deg')
-
-    target_coord = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame='icrs')
-    idx, sep2d, _ = target_coord.match_to_catalog_sky(glade_coo)
-
-    if sep2d.arcsecond <= radius:
-        gal = mini_glade.iloc[idx]
-        gal_name = next(
-            (f"{gal[col]} ({col})" for col in ["GWGC", "HyperLEDA", "2MASS", "wiseX", "SDSS-DR16Q"] if
-             not pd.isna(gal[col])),
-            None)  # Get the first non-null galaxy name by priority of catalogs
-        redshift = gal.z_helio if gal.dist_flag in {2, 3} else None
-        logger.info(
-            f"Found galaxy: {gal_name} with separation {sep2d.arcsecond[0]:.2f} arcseconds and distance {gal.d_L:.2f} Mpc.")
-        return gal_name, gal.d_L, redshift
-    else:
-        logger.error(f"No galaxy found within {radius} arcseconds for candidate at RA: {ra}, Dec: {dec}.")
-        return None, None, None
+    redshift = None
+    if galaxy[COL_DIST_FLAG] != DIST_FLAG_NONE:
+        redshift = _number_or_none(galaxy[COL_Z_HELIO])
+    return HostGalaxy(
+        name=_galaxy_name(galaxy),
+        distance_mpc=_number_or_none(galaxy[COL_D_L]),
+        redshift=redshift,
+        redshift_photometric=(
+            None if redshift is None else bool(galaxy[COL_DIST_FLAG] == DIST_FLAG_PHOTOMETRIC)
+        ),
+    )

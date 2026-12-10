@@ -46,7 +46,7 @@
 {% endif %}
 
 {% if item.candidate.redshift %}
-<p><b>Redshift:</b> {{ item.candidate.redshift|floatformat:6 }}</p>
+<p><b>Redshift:</b> {{ item.candidate.redshift|floatformat:6 }}{% if item.candidate.redshift_photometric %} (photometric){% endif %}</p>
 {% endif %}
 
 {% if item.candidate.ToO_name %}

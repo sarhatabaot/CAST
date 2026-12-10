@@ -499,6 +499,13 @@ TNS_MIRROR = {
     'password': env.str('TNS_MIRROR_PASSWORD', default=''),
     'match_radius_arcsec': env.float('TNS_MIRROR_MATCH_RADIUS_ARCSEC', default=3.0),
 }
+# GLADE+ galaxies: the catsHTM catalog (mounted read-only), and the name lookup made by
+# `manage.py build_glade_names`.
+GLADE_PLUS_DIR = env.str('GLADE_PLUS_DIR', default='/catshtm/GLADE/plus')
+GLADE_NAMES_DB = env.str(
+    'GLADE_NAMES_DB',
+    default=str(BASE_DIR / 'large_files' / 'catalogs' / 'glade_names.sqlite3'),
+)
 # LAST sky fields pickle file path - can be configured via environment variable
 LAST_SKY_FIELDS_PKL_PATH = env.str('LAST_SKY_FIELDS_PKL_PATH', default='last/LAST_sky_fields.pkl')
 

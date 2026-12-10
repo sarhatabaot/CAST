@@ -56,7 +56,7 @@ def try_associate_host_galaxy(candidate):
         return
 
     try:
-        gal_name, dist_Mpc, z = associate_galaxy(
+        galaxy = associate_galaxy(
             candidate.ra,
             candidate.dec,
         )
@@ -66,12 +66,13 @@ def try_associate_host_galaxy(candidate):
         )
         return
 
-    if not gal_name:
+    if galaxy is None:
         return
 
-    candidate.host_galaxy = gal_name
-    candidate.dist_Mpc = dist_Mpc
-    candidate.redshift = z
+    candidate.host_galaxy = galaxy.name
+    candidate.dist_Mpc = galaxy.distance_mpc
+    candidate.redshift = galaxy.redshift
+    candidate.redshift_photometric = galaxy.redshift_photometric
     candidate.save()
 
 def update_candidate_cutouts(candidate):

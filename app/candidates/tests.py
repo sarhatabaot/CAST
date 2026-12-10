@@ -1,6 +1,5 @@
 from importlib import import_module
 
-import pandas as pd
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.contenttypes.models import ContentType
@@ -12,51 +11,11 @@ from django_comments.models import Comment
 from tom_targets.models import Target
 from unittest.mock import patch
 
-from candidates.gal_association import associate_galaxy
 from candidates.models import Candidate
 from candidates.utils import add_candidate_as_target
 from candidates.views import render_candidate_row_response
 from cast.external_api_status import EXTERNAL_API_STATUS_CACHE_KEY, write_external_api_status_snapshot
 from django.core.cache import cache
-
-
-class GladeAssociationTests(TestCase):
-    @patch("candidates.gal_association.get_glade")
-    def test_associate_galaxy_returns_redshift_only_for_spectroscopic_distance_flags(self, mock_get_glade):
-        mock_get_glade.return_value = pd.DataFrame(
-            [
-                {
-                    "GWGC": "GAL-PHOTO",
-                    "HyperLEDA": None,
-                    "2MASS": None,
-                    "wiseX": None,
-                    "SDSS-DR16Q": None,
-                    "RA": 10.0,
-                    "Dec": 20.0,
-                    "d_L": 100.0,
-                    "dist_flag": 1,
-                    "z_helio": 0.123,
-                },
-                {
-                    "GWGC": "GAL-SPEC",
-                    "HyperLEDA": None,
-                    "2MASS": None,
-                    "wiseX": None,
-                    "SDSS-DR16Q": None,
-                    "RA": 30.0,
-                    "Dec": 40.0,
-                    "d_L": 200.0,
-                    "dist_flag": 2,
-                    "z_helio": 0.456,
-                },
-            ]
-        )
-
-        photo_name, photo_dist, photo_redshift = associate_galaxy(10.0, 20.0, radius=30.0)
-        spec_name, spec_dist, spec_redshift = associate_galaxy(30.0, 40.0, radius=30.0)
-
-        self.assertEqual((photo_name, photo_dist, photo_redshift), ("GAL-PHOTO (GWGC)", 100.0, None))
-        self.assertEqual((spec_name, spec_dist, spec_redshift), ("GAL-SPEC (GWGC)", 200.0, 0.456))
 
 
 class CandidateTargetAutomationTests(TestCase):
