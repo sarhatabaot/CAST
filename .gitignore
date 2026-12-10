@@ -18,3 +18,6 @@ app/static
 app/large_files/*
 
 large_files_manifest.json
+
+# Local planning notes
+/plan/
