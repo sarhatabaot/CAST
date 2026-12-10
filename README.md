@@ -78,6 +78,8 @@ The Postgres `db` service is present but **commented out** (SQLite is the defaul
 
 **Background tasks** — `TASKS_BACKEND=django_tasks.backends.database.DatabaseBackend` so forced photometry runs in the `worker` service. Leave blank to run tasks inline (dev; no worker needed).
 
+**Alert source** — `ALERT_SOURCE=folder` (JSON files, the default) or `database` (euclid's `transients` database; needs `EUCLID_TRANSIENTS_RO_USERNAME` / `_PASSWORD`). To switch either way, edit `.env` and run `sudo docker compose up -d web`. Alerts are never ingested twice. Cutouts need the transients mount in both modes.
+
 **External data DBs (ClickHouse)** — `LAST_DB` (observed-fields plot) and `FORCED_PHOTOMETRY_DB` (FP tool), each a JSON object.
 
 **External services** — TNS (`TNS_API_KEY`, `TNS_BOT_ID`, `TNS_BOT_NAME`, `TNS_API_LOOKUPS_ENABLED`, and the `TNS_PUBLIC_OBJECTS_*` offline-catalog settings), `ATLAS_API_TOKEN`, `LASAIR_API_KEY`, and Astro-COLIBRI (`ASTRO_COLIBRI_*`).
@@ -96,7 +98,8 @@ Configured on the `scheduler` service (server timezone, `Asia/Jerusalem`):
 
 | Schedule | Job |
 |---|---|
-| every 5 min | `ingest_candidates --cutoff 1` — ingest new LAST alerts (lock-guarded, watermark-gated) |
+| every 5 min, `ALERT_SOURCE=folder` | `ingest_candidates --cutoff 1` — ingest new LAST alerts (lock-guarded, watermark-gated) |
+| every minute, `ALERT_SOURCE=database` | `ingest_candidates --cutoff 30` — the same, from euclid's database, by filename |
 | 06:30 | `download_tns_public_objects` — refresh the offline TNS catalog |
 | 07:00 | `ingest_candidates --cutoff 3 --full` — daily full ingest reconcile (ignores the watermark) |
 | 07:30 | `match_candidates_to_tns` — match candidates against the catalog |

@@ -102,7 +102,12 @@ services:
       # reconcile ignores the watermark to catch any backfilled/odd-mtime files.
       ofelia.job-exec.ingest.schedule: "0 */5 * * * *"
       ofelia.job-exec.ingest.container: "cast-web"
-      ofelia.job-exec.ingest.command: "uv run manage.py ingest_candidates --cutoff 1"
+      ofelia.job-exec.ingest.command: "uv run manage.py ingest_candidates --cutoff 1 --if-source folder"
+      # With ALERT_SOURCE=database, every minute instead: a cheap query, and the 30 days let
+      # it pick up anything missed. Only one of these two does anything.
+      ofelia.job-exec.ingest-db.schedule: "0 * * * * *"
+      ofelia.job-exec.ingest-db.container: "cast-web"
+      ofelia.job-exec.ingest-db.command: "uv run manage.py ingest_candidates --cutoff 30 --if-source database"
       # Daily sequence: download the public TNS catalog (06:30) -> full ingest reconcile
       # (07:00) -> match candidates against the freshly downloaded catalog (07:30).
       ofelia.job-exec.tns-download.schedule: "0 30 6 * * *"

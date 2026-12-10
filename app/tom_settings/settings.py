@@ -463,6 +463,17 @@ FORCED_PHOTOMETRY_DB = env.json('FORCED_PHOTOMETRY_DB', default={
 })
 
 TRANSIENT_DIR = '/transients'
+# Where LAST alerts come from: 'folder' (JSON files in TRANSIENT_DIR) or 'database' (euclid's
+# transients database). Safe to switch either way at any time. Cutouts always come from
+# TRANSIENT_DIR.
+ALERT_SOURCE = env.str('ALERT_SOURCE', default='folder') or 'folder'
+ALERT_DATABASE = {
+    'host': env.str('EUCLID_TRANSIENTS_HOST', default='euclid.weizmann.ac.il'),
+    'port': env.int('EUCLID_TRANSIENTS_PORT', default=5432),
+    'dbname': env.str('EUCLID_TRANSIENTS_DB', default='transients'),
+    'user': env.str('EUCLID_TRANSIENTS_RO_USERNAME', default=''),
+    'password': env.str('EUCLID_TRANSIENTS_RO_PASSWORD', default=''),
+}
 TNS_TEST = True
 TNS_API_LOOKUPS_ENABLED = env.bool('TNS_API_LOOKUPS_ENABLED', default=False)
 TNS_PUBLIC_OBJECTS = {

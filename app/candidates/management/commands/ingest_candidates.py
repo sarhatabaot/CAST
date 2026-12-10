@@ -1,10 +1,10 @@
 import os
 
 from django.core.cache import cache
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 
-from candidates.ingestion import process_multiple_json_files
+from candidates.ingestion import ingest_from_database, process_multiple_json_files
 from candidates.services.locking import redis_lock
 
 # Only one ingest may run at a time. The scheduler fires this every few minutes; if a
@@ -20,8 +20,14 @@ INGEST_LOCK_TTL = 60 * 30  # 30 min; comfortably longer than a run, auto-clears 
 INGEST_WATERMARK_KEY = "ingest:max_mtime"
 
 
+ALERT_SOURCES = ('folder', 'database')
+
+
 class Command(BaseCommand):
-    help = "Ingest new candidate JSON files (incremental and safe for frequent runs)."
+    help = (
+        "Ingest new LAST alerts from settings.ALERT_SOURCE: 'folder' (JSON files) or "
+        "'database' (euclid's transients database). Incremental and safe for frequent runs."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -39,7 +45,18 @@ class Command(BaseCommand):
                  'is never parsed mid-flight.',
         )
 
+        parser.add_argument(
+            '--if-source', choices=ALERT_SOURCES,
+            help='Do nothing unless this is the alert source (for source-specific schedules).',
+        )
+
     def handle(self, *args, **options):
+        source = settings.ALERT_SOURCE
+        if source not in ALERT_SOURCES:
+            raise CommandError(f"ALERT_SOURCE must be one of {ALERT_SOURCES}, not {source!r}")
+        if options['if_source'] not in (None, source):
+            return
+
         cutoff = options['cutoff']
         full = options['full']
         settle = options['settle_seconds']
@@ -54,15 +71,20 @@ class Command(BaseCommand):
 
             min_mtime = None if full else cache.get(INGEST_WATERMARK_KEY)
             try:
-                outcome = process_multiple_json_files(
-                    directory,
-                    cutoff=cutoff,
-                    min_mtime=min_mtime,
-                    settle_seconds=settle,
-                    full=full,
-                )
+                if source == 'database':
+                    outcome = ingest_from_database(
+                        cutoff=cutoff, settle_seconds=settle, full=full
+                    )
+                else:
+                    outcome = process_multiple_json_files(
+                        directory,
+                        cutoff=cutoff,
+                        min_mtime=min_mtime,
+                        settle_seconds=settle,
+                        full=full,
+                    )
             except Exception as e:
-                self.stdout.write(self.style.ERROR(f"Error processing files: {e}"))
+                self.stdout.write(self.style.ERROR(f"Error ingesting from the {source}: {e}"))
                 return
 
             # Advance the watermark forward-only, so nothing regresses it after a full run.
@@ -72,6 +94,6 @@ class Command(BaseCommand):
                     cache.set(INGEST_WATERMARK_KEY, outcome.new_watermark, timeout=None)
 
             self.stdout.write(self.style.SUCCESS(
-                f"Ingest done (full={full}): scanned={outcome.scanned} "
+                f"Ingest done ({source}, full={full}): scanned={outcome.scanned} "
                 f"selected={outcome.selected} added={outcome.added}"
             ))

@@ -5,11 +5,13 @@ import traceback
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
 
 from django.conf import settings
 
-from candidates.models import CandidatePhotometry, CandidateDataProduct
+from candidates.models import CandidateAlert, CandidatePhotometry, CandidateDataProduct
 from candidates.photometry_utils import add_photometry_from_last_report, get_lasair_api_token
+from candidates.services import alert_database
 from candidates.services.enrichment import add_ToO_names_to_candidate, update_candidate_cutouts, try_add_cutout, \
     try_associate_host_galaxy
 from candidates.services.identity import handle_candidate_identity
@@ -136,13 +138,17 @@ def process_json_file(file, lasair_enabled: bool = None) -> tuple[int, Ingestion
     return 1, IngestionResult.CREATED, candidate.name
 
 
-# Step 1: Get JSON names already in DB
 # Could be a problem if too large...
 def get_json_names_from_db():
-    return set(
+    """Filenames of every alert CAST has. Old-format re-detections keep no JSON, only an alert."""
+    names = set(
         CandidateDataProduct.objects.filter(data_product_type='json')
         .values_list('name', flat=True)
     )
+    names.update(
+        CandidateAlert.objects.exclude(filename=None).values_list('filename', flat=True)
+    )
+    return names
 
 
 @dataclass
@@ -254,6 +260,56 @@ def process_multiple_json_files(
         )
 
     logger.info(f"Found {len(json_files)} new files to process.")
+    added = ingest_files((os.path.basename(f), partial(open, f, 'rb')) for f in json_files)
+    return IngestOutcome(
+        added=added,
+        new_watermark=max_settled,
+        scanned=len(candidate_files),
+        selected=len(json_files),
+    )
+
+
+# A big backlog is taken in bites, so a run ends well before its 30-min lock would expire
+# and let a second one start. The next run carries on from there.
+DATABASE_BATCH = 200
+DATABASE_TIME_BUDGET_S = 15 * 60
+
+
+def ingest_from_database(cutoff: int, settle_seconds: int = 60, full: bool = False) -> IngestOutcome:
+    """Ingest the alerts in euclid's database that CAST does not have yet.
+
+    Goes by filename, so it needs no watermark, and an alert missed once is found next time.
+
+    :param cutoff: max age in days of alerts to consider
+    :param settle_seconds: leave alerts newer than this for the next run
+    :param full: also report alerts older than the cutoff that CAST does not have
+    """
+    deadline = time.monotonic() + DATABASE_TIME_BUDGET_S
+    with alert_database.connect() as connection:
+        filenames = alert_database.list_filenames(
+            connection, max_age_days=cutoff, settle_seconds=settle_seconds
+        )
+        have = get_json_names_from_db()
+        new = [name for name in filenames if name not in have]
+        if full:
+            everything = alert_database.list_filenames(connection)
+            missed = set(everything) - have - set(filenames)
+            if missed:
+                logger.warning(
+                    f"{len(missed)} alerts older than {cutoff} days are in the alert database "
+                    f"but not in CAST. To ingest them, use a larger --cutoff."
+                )
+        batch = new[:DATABASE_BATCH]
+        files = alert_database.fetch_alerts(connection, batch) if batch else []
+
+    if files:
+        logger.info(f"Found {len(new)} new alerts; processing {len(files)}.")
+    added = ingest_files(((f.name, lambda f=f: f) for f in files), deadline) if files else 0
+    return IngestOutcome(added=added, scanned=len(filenames), selected=len(files))
+
+
+def ingest_files(files, deadline: float | None = None) -> int:
+    """Ingest each ``(name, opener)``, stopping at the deadline. Returns candidates added."""
     total_candidates_added = 0
 
     # Check credentials once at the beginning
@@ -265,9 +321,12 @@ def process_multiple_json_files(
 
     summary = Counter()
     # Step 4: Process each new file
-    for json_file in json_files:
+    for name, opener in files:
+        if deadline is not None and time.monotonic() > deadline:
+            logger.info("Out of time; the rest is left for the next run.")
+            break
         try:
-            with open(json_file, 'rb') as file:
+            with opener() as file:
                 count, result, candidate_name = process_json_file(file, lasair_enabled)
 
                 if result == IngestionResult.CREATED:
@@ -276,7 +335,7 @@ def process_multiple_json_files(
                     if candidate_name:
                         logger.info(f"{candidate_name}: new candidate created")
                     else:
-                        logger.info(f"{os.path.basename(json_file)}: new candidate created")
+                        logger.info(f"{name}: new candidate created")
 
                 elif result == IngestionResult.CANDIDATE_EXISTS:
                     logger.info(f"{file.name}: candidate already exists")
@@ -293,7 +352,7 @@ def process_multiple_json_files(
                 summary[result] += 1
 
         except Exception as e:
-            logger.error(f"Error processing {os.path.basename(json_file)}: {e}")
+            logger.error(f"Error processing {name}: {e}")
             traceback.print_exc()
 
     logger.info("Ingestion summary:")
@@ -301,12 +360,7 @@ def process_multiple_json_files(
         logger.info(f"  {result.value}: {n}")
 
     logger.info(f"Total candidates added: {total_candidates_added}")
-    return IngestOutcome(
-        added=total_candidates_added,
-        new_watermark=max_settled,
-        scanned=len(candidate_files),
-        selected=len(json_files),
-    )
+    return total_candidates_added
 
 
 def has_lasair_credentials() -> bool:
