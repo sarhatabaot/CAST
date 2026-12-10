@@ -14,6 +14,7 @@ from candidates.services.enrichment import add_ToO_names_to_candidate, update_ca
     try_associate_host_galaxy
 from candidates.services.identity import handle_candidate_identity
 from candidates.services.parsing import parse_json_file, ensure_aware_utc
+from candidates.tasks import queue_forced_photometry
 from candidates.utils import fetch_ps1_cutout, fetch_sdss_cutout
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ def process_json_file(file, lasair_enabled: bool = None) -> tuple[int, Ingestion
     ra = payload.ra
     dec = payload.dec
 
-    candidate, is_new = handle_candidate_identity(payload, file, lasair_enabled)
+    candidate, is_new = handle_candidate_identity(payload, file)
 
     if not is_new:
         logger.info(
@@ -126,16 +127,7 @@ def process_json_file(file, lasair_enabled: bool = None) -> tuple[int, Ingestion
     try_associate_host_galaxy(candidate)
 
     # ---- Forced photometry (deferred) ----
-    # ATLAS/ZTF forced photometry submit-and-poll (plus ATLAS rate-limiting) can take
-    # 10-20 min per candidate, so it runs out-of-band in the db_worker rather than
-    # blocking ingest. Enqueue after the candidate is fully created; in a management
-    # command (autocommit) it's already committed, so the worker can load it. Imported
-    # lazily to avoid an import cycle. `lasair_enabled` is now unused here.
-    try:
-        from candidates.tasks import run_forced_photometry
-        run_forced_photometry.enqueue(candidate.id)
-    except Exception as e:
-        logger.warning(f"Failed to enqueue forced photometry for candidate {candidate.id}: {e}")
+    queue_forced_photometry(candidate.id)
 
     return 1, IngestionResult.CREATED, candidate.name
 

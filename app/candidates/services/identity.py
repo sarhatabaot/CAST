@@ -1,10 +1,11 @@
 import os
 
 from django.core.files import File
-from candidates.gal_association import associate_galaxy
 from candidates.models import CandidateAlert, CandidateDataProduct, Candidate
-from candidates.photometry_utils import get_atlas_fp, get_ztf_fp, add_photometry_from_last_report
-from candidates.services.enrichment import add_ToO_names_to_candidate, update_candidate_cutouts
+from candidates.photometry_utils import add_photometry_from_last_report
+from candidates.services.enrichment import add_ToO_names_to_candidate, try_associate_host_galaxy, \
+    update_candidate_cutouts
+from candidates.tasks import queue_forced_photometry
 from candidates.utils import CAST_SETTINGS, \
     cone_search_filter_candidates
 
@@ -26,14 +27,13 @@ def check_candidate_exists_by_cone(ra, dec, radius_arcsec=3):
     exists = matching_candidates.exists()
     return exists, matching_candidates.first() if exists else None
 
-def handle_candidate_identity(payload, file, lasair_enabled: bool = None):
+def handle_candidate_identity(payload, file):
     """
     Handle candidate existence check and creation.
 
     Args:
         payload: Parsed alert payload
         file: Ingested json file object
-        lasair_enabled: Cached LASAIR credential status (optional)
 
     Returns:
         (candidate, is_new)
@@ -70,29 +70,9 @@ def handle_candidate_identity(payload, file, lasair_enabled: bool = None):
             # update candidate cutouts
             update_candidate_cutouts(existing_candidate)
 
-            # forced photometry - only if credentials are available
-            get_atlas_fp(existing_candidate)
-            
-            # Check credentials before ZTF photometry
-            if lasair_enabled is not None:
-                should_do_ztf = lasair_enabled
-            else:
-                from django.conf import settings
-                should_do_ztf = bool(settings.LASAIR_API_KEY)
-            
-            if should_do_ztf:
-                get_ztf_fp(existing_candidate)
+            queue_forced_photometry(existing_candidate.id)
 
-        if not existing_candidate.host_galaxy:
-            gal_name, dist_Mpc, z = associate_galaxy(
-                existing_candidate.ra,
-                existing_candidate.dec,
-            )
-            if gal_name:
-                existing_candidate.host_galaxy = gal_name
-                existing_candidate.dist_Mpc = dist_Mpc
-                existing_candidate.redshift = z
-                existing_candidate.save()
+        try_associate_host_galaxy(existing_candidate)
 
         return existing_candidate, False
 

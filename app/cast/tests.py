@@ -1,4 +1,5 @@
 import json
+import tempfile
 from io import BytesIO
 from unittest.mock import MagicMock, call, mock_open, patch
 
@@ -8,6 +9,8 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django_tasks import ResultStatus
+from django_tasks.backends.database.models import DBTaskResult
 
 from candidates.ingestion import (
     IngestionResult,
@@ -306,6 +309,53 @@ class ForcedPhotometryTaskTests(TestCase):
         process_json_file(mock_file, lasair_enabled=False)
 
         mock_run_fp.enqueue.assert_called_once_with(candidate.id)
+
+    @patch("candidates.services.identity.try_associate_host_galaxy")
+    @patch("candidates.services.identity.update_candidate_cutouts")
+    @patch("candidates.services.identity.add_photometry_from_last_report")
+    @patch("candidates.photometry_utils.lasair_client")
+    @patch("candidates.photometry_utils.requests.Session")
+    def test_redetections_queue_forced_photometry_once_without_blocking(
+        self, mock_http, mock_lasair, *_mocks
+    ):
+        candidate = self._make_candidate()
+
+        def redetect(name):
+            alert = BytesIO(json.dumps({
+                "at_report": {
+                    "RA": {"value": candidate.ra},
+                    "Dec": {"value": candidate.dec},
+                    "discovery_datetime": ["2026-02-26 15:00:00 UTC"],
+                },
+                "last_report": {"mount": 1},
+            }).encode())
+            alert.name = name
+            return process_json_file(alert, lasair_enabled=True)[1]
+
+        queue = {"default": {"BACKEND": "django_tasks.backends.database.DatabaseBackend"}}
+        waiting = DBTaskResult.objects.filter(status=ResultStatus.NEW)
+        with (
+            tempfile.TemporaryDirectory() as media,
+            override_settings(TASKS=queue, MEDIA_ROOT=media, LASAIR_API_KEY="key",
+                              BROKERS={"ATLAS": {"api_token": "t"}, "LASAIR": {"api_key": "key"}}),
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            # Each alert is handled on its own, so commit hooks run between them.
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(redetect("a.json"), IngestionResult.CANDIDATE_EXISTS)
+            with self.captureOnCommitCallbacks(execute=True):
+                redetect("b.json")
+            self.assertEqual(waiting.count(), 1)
+
+            # Once the worker has picked that one up, a new detection queues again.
+            waiting.update(status=ResultStatus.RUNNING)
+            with self.captureOnCommitCallbacks(execute=True):
+                redetect("c.json")
+            self.assertEqual(waiting.count(), 1)
+
+        self.assertEqual(candidate.alert.count(), 3)
+        mock_http.assert_not_called()
+        mock_lasair.assert_not_called()
 
 
 class ExternalApiStatusTests(TestCase):
