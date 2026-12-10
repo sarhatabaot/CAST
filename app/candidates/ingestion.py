@@ -13,6 +13,7 @@ from candidates.photometry_utils import add_photometry_from_last_report, get_las
 from candidates.services.enrichment import add_ToO_names_to_candidate, update_candidate_cutouts, try_add_cutout, \
     try_associate_host_galaxy
 from candidates.services.identity import handle_candidate_identity
+from candidates.services.tns_mirror import try_add_tns_name
 from candidates.services.parsing import parse_json_file, ensure_aware_utc
 from candidates.tasks import queue_forced_photometry
 from candidates.utils import fetch_ps1_cutout, fetch_sdss_cutout
@@ -55,6 +56,9 @@ def process_json_file(file, lasair_enabled: bool = None) -> tuple[int, Ingestion
             f"(RA={payload.ra}, Dec={payload.dec})"
         )
         return 0, IngestionResult.CANDIDATE_EXISTS, None
+
+    # ---- TNS name ----
+    try_add_tns_name(candidate)
 
     instr_cfg = CAST_SETTINGS["instruments"]
     # ---- AT (old JSON format) photometry ----

@@ -32,6 +32,7 @@ from cast.external_api_status import (
 )
 
 
+@override_settings(TNS_MIRROR={})  # never reach a real mirror from tests
 class IngestionRegressionTests(TestCase):
     def test_candidate_with_extreme_coordinates_saves_generated_name(self):
         candidate = Candidate.objects.create(
@@ -235,6 +236,7 @@ class IngestSafetyTests(TestCase):
 @override_settings(TASKS={"default": {
     "BACKEND": "django_tasks.backends.immediate.ImmediateBackend",
 }})
+@override_settings(TNS_MIRROR={})
 class ForcedPhotometryTaskTests(TestCase):
     def _make_candidate(self):
         return Candidate.objects.create(

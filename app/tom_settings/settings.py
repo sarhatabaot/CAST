@@ -489,6 +489,16 @@ TNS_PUBLIC_OBJECTS = {
         default=3.0,
     ),
 }
+# tns-mirror: a local Postgres copy of the TNS public catalog, read with a read-only role.
+# No host = feature off.
+TNS_MIRROR = {
+    'host': env.str('TNS_MIRROR_HOST', default=''),
+    'port': env.int('TNS_MIRROR_PORT', default=5434),
+    'dbname': env.str('TNS_MIRROR_DB', default='tnsdb'),
+    'user': env.str('TNS_MIRROR_USER', default=''),
+    'password': env.str('TNS_MIRROR_PASSWORD', default=''),
+    'match_radius_arcsec': env.float('TNS_MIRROR_MATCH_RADIUS_ARCSEC', default=3.0),
+}
 # LAST sky fields pickle file path - can be configured via environment variable
 LAST_SKY_FIELDS_PKL_PATH = env.str('LAST_SKY_FIELDS_PKL_PATH', default='last/LAST_sky_fields.pkl')
 

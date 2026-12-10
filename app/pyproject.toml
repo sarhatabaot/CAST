@@ -28,6 +28,7 @@ dependencies = [
     "tom-alertstreams",
     "clickhouse_connect",
     "gunicorn>=26.0.0",
+    "tns-mirror-client>=1.1,<2",
 ]
 
 [dependency-groups]

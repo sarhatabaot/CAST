@@ -100,6 +100,7 @@ Configured on the `scheduler` service (server timezone, `Asia/Jerusalem`):
 | 06:30 | `download_tns_public_objects` — refresh the offline TNS catalog |
 | 07:00 | `ingest_candidates --cutoff 3 --full` — daily full ingest reconcile (ignores the watermark) |
 | 07:30 | `match_candidates_to_tns` — match candidates against the catalog |
+| hourly, at :20 | `sync_tns_names` — name candidates from the TNS mirror (off until `TNS_MIRROR_HOST` is set) |
 
 ## Background tasks (forced photometry)
 
@@ -127,6 +128,7 @@ sudo docker compose exec web uv run manage.py <command>
 
 - `ingest_candidates [--cutoff N] [--full] [--settle-seconds S]` — ingest LAST alert JSON from the transients dir. Runs every 5 min under a Redis lock (overlapping runs no-op) and a filesystem mtime watermark (skips the DB scan when nothing new landed); `--settle-seconds` (default 60) ignores files still being written. Forced photometry is enqueued to the `worker`, not run inline. `--full` ignores the watermark (the daily reconcile).
 - `backfill_forced_photometry [--limit N] [--dry-run]` — enqueue ATLAS/ZTF forced-photometry tasks for candidates that don't have ATLAS photometry yet.
+- `sync_tns_names [--dry-run] [--compare] [--limit N]` — name unnamed candidates from the TNS mirror (`TNS_MIRROR_*` in `.env`). `--compare` also checks existing names against it, writing nothing.
 - `download_tns_public_objects` — download the public TNS catalog.
 - `match_candidates_to_tns [--dry-run]` — match candidates against the local catalog.
 - `regenerate_cutouts [--types ref,new,diff,ps1,sdss] [--limit N] [--dry-run]` — rebuild missing cutout files (`ref/new/diff` from the transients mount; `ps1/sdss` re-fetched from the web). Idempotent.

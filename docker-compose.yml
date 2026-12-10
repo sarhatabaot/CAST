@@ -113,6 +113,10 @@ services:
       ofelia.job-exec.tns-match.schedule: "0 30 7 * * *"
       ofelia.job-exec.tns-match.container: "cast-web"
       ofelia.job-exec.tns-match.command: "uv run manage.py match_candidates_to_tns"
+      # Hourly, after the TNS mirror's own sync at :10. Does nothing until TNS_MIRROR_HOST is set.
+      ofelia.job-exec.tns-names.schedule: "0 20 * * * *"
+      ofelia.job-exec.tns-names.container: "cast-web"
+      ofelia.job-exec.tns-names.command: "uv run manage.py sync_tns_names"
 
   redis:
     image: redis:8.4
