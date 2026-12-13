@@ -1,4 +1,5 @@
 import os
+import time
 
 from django.core.cache import cache
 from django.core.management.base import BaseCommand, CommandError
@@ -6,6 +7,7 @@ from django.conf import settings
 
 from candidates.ingestion import ingest_from_database, process_multiple_json_files
 from candidates.services.locking import redis_lock
+from cast.health import INGEST_LAST_RUN_KEY
 
 # Only one ingest may run at a time. The scheduler fires this every few minutes; if a
 # run is still going (lots of new files + slow enrichment) the next tick must no-op
@@ -56,6 +58,7 @@ class Command(BaseCommand):
             raise CommandError(f"ALERT_SOURCE must be one of {ALERT_SOURCES}, not {source!r}")
         if options['if_source'] not in (None, source):
             return
+        cache.set(INGEST_LAST_RUN_KEY, time.time(), timeout=None)
 
         cutoff = options['cutoff']
         full = options['full']

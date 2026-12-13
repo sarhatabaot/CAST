@@ -119,6 +119,21 @@ from holding its lock while photometry trickles in later.
   sudo docker compose logs -f worker    # watch it drain
   ```
 
+## Health checks
+
+`/health/` (JSON) answers 200 when CAST is working and 503 when not; `/health/metrics` gives the
+same in Prometheus format. Both are open, and cached for a minute. The checks:
+
+| Check | Fails when |
+|---|---|
+| `database` | CAST's database doesn't answer |
+| `scheduler` | no ingest run for 15 minutes |
+| `worker` | tasks are waiting but the worker has done nothing for 45 minutes, or a task has been running for an hour |
+| `ingest` | the alert source has alerts from the last 2 days, older than 15 minutes, that CAST doesn't |
+| `archiver` | the alert folder has files that euclid's archiver hasn't put in its database (needs the alert database login) |
+
+A night without alerts is not a failure: CAST is compared with its source, not with the clock.
+
 ## Management commands
 
 Run inside the running web container:
