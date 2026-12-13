@@ -35,7 +35,7 @@ from .models.candidate import CLASSIFICATION_CHOICES
 from .photometry_utils import generate_photometry_graph
 from .tasks import REFRESH_SOURCES, queue_photometry_refresh
 from .services.enrichment import update_candidate_cutouts
-from .tns_utils import send_tns_report, tns_report_details, set_reported_by_LAST
+from .tns_utils import TNSReportRefused, send_tns_report, tns_report_details, set_reported_by_LAST
 from .utils import (
     add_candidate_as_target,
     can_send_tns_report,
@@ -760,6 +760,8 @@ def send_tns_report_view(request, candidate_id):
             )
         )
 
+    except TNSReportRefused as e:
+        messages.error(request, f"TNS report for {candidate.name} not sent: {e}")
     except Exception:
         logger.exception("Failed to send TNS report for candidate %s", candidate.id)
         messages.error(request, f"Failed to send TNS report for {candidate.name}.")

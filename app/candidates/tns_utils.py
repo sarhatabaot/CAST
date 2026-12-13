@@ -529,6 +529,20 @@ def _process_tns_feedback(candidate, report_id: str, feedback_result: Dict, firs
     logger.info(f"Candidate {candidate.id} successfully reported to TNS as {objname}")
 
 
+class TNSReportRefused(ValueError):
+    """A report CAST will not send, with the reason to show the user."""
+
+
+def check_report(report_data: Dict) -> None:
+    """Refuse reports TNS would get wrong. A non-detection limit of 0 mag is no limit at all."""
+    non_detection = report_data.get("at_report", {}).get("non_detection", {})
+    if non_detection.get("flux") == 0:
+        raise TNSReportRefused(
+            "The non-detection limit is 0 mag, which is not a real limit, so the report was not "
+            "sent. Correct the non-detection limit first."
+        )
+
+
 def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optional[str] = None, comment: Optional[str] = None) -> None:
     """
     Send a complete TNS report for a candidate.
@@ -554,6 +568,7 @@ def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optiona
     try:
         # Step 1: Prepare report data
         report_data = tns_report_details(candidate, first_name, last_name, at_type=at_type, comment=comment)
+        check_report(report_data)
 
         # Step 2: Submit the report
         report_id = _submit_tns_report(candidate, report_data)
@@ -564,6 +579,9 @@ def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optiona
         # Step 4: Process feedback and update candidate
         _process_tns_feedback(candidate, report_id, feedback_result, first_name, last_name)
 
+    except TNSReportRefused as e:
+        logger.warning(f"TNS report for candidate {candidate.id} refused: {e}")
+        raise
     except requests.RequestException as e:
         logger.error(f"Network error during TNS reporting for candidate {candidate.id}: {e}")
         raise

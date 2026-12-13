@@ -339,3 +339,45 @@ class CandidateCommentThreadTests(TestCase):
 
         self.assertEqual(target_comment.content_type, ContentType.objects.get_for_model(candidate))
         self.assertEqual(target_comment.object_pk, str(candidate.pk))
+
+
+class TNSReportCheckTests(TestCase):
+    """From main's hotfix: never send a report whose non-detection limit is 0 mag."""
+
+    def setUp(self):
+        self.candidate = Candidate.objects.create(ra=12.0, dec=34.0, discovery_datetime=timezone.now())
+
+    def report(self, flux):
+        return {"at_report": {"non_detection": {"flux": flux}}}
+
+    @patch("candidates.tns_utils._process_tns_feedback")
+    @patch("candidates.tns_utils._wait_for_tns_reply")
+    @patch("candidates.tns_utils._submit_tns_report")
+    @patch("candidates.tns_utils.tns_report_details")
+    def test_zero_limit_is_refused_before_anything_is_sent(self, details, submit, *_):
+        from candidates.tns_utils import TNSReportRefused, send_tns_report
+
+        details.return_value = self.report(0)
+        with self.assertRaises(TNSReportRefused):
+            send_tns_report(self.candidate, "Ada", "Lovelace")
+        submit.assert_not_called()
+
+        details.return_value = self.report(20.5)
+        send_tns_report(self.candidate, "Ada", "Lovelace")
+        submit.assert_called_once()
+
+    @patch("candidates.tns_utils._submit_tns_report")
+    @patch("candidates.tns_utils.tns_report_details")
+    def test_the_reporter_is_told_why(self, details, submit):
+        details.return_value = self.report(0)
+        user = get_user_model().objects.create_superuser(
+            "admin", "admin@example.com", "pass", first_name="Ada", last_name="Lovelace"
+        )
+        self.client.force_login(user)
+
+        response = self.client.post(
+            reverse("candidates:send_tns_report", args=[self.candidate.id]), follow=True
+        )
+
+        self.assertContains(response, "non-detection limit is 0 mag")
+        submit.assert_not_called()
