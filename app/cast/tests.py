@@ -1,6 +1,6 @@
 import json
 import tempfile
-from io import BytesIO
+from io import BytesIO, StringIO
 from unittest.mock import MagicMock, call, mock_open, patch
 
 import requests
@@ -358,6 +358,26 @@ class ForcedPhotometryTaskTests(TestCase):
         self.assertEqual(candidate.alert.count(), 3)
         mock_http.assert_not_called()
         mock_lasair.assert_not_called()
+
+    def test_interrupted_tasks_are_requeued(self):
+        from django.core.management import call_command
+        from candidates.tasks import run_forced_photometry
+
+        queue = {"default": {"BACKEND": "django_tasks.backends.database.DatabaseBackend"}}
+        with override_settings(TASKS=queue), self.captureOnCommitCallbacks(execute=True):
+            for _ in range(3):
+                run_forced_photometry.enqueue(self._make_candidate().id)
+        interrupted, done, waiting = DBTaskResult.objects.order_by("enqueued_at")
+        interrupted.claim()
+        done.claim()
+        done.set_succeeded(None)
+
+        call_command("requeue_interrupted_tasks", stdout=StringIO())
+
+        statuses = {t.id: (t.status, t.started_at) for t in DBTaskResult.objects.all()}
+        self.assertEqual(statuses[interrupted.id], (ResultStatus.NEW, None))
+        self.assertEqual(statuses[done.id][0], ResultStatus.SUCCEEDED)
+        self.assertEqual(statuses[waiting.id], (ResultStatus.NEW, None))
 
 
 class ExternalApiStatusTests(TestCase):

@@ -63,7 +63,8 @@ services:
     build: ./app
     container_name: cast-worker
     restart: unless-stopped
-    command: uv run manage.py db_worker
+    # A task the worker was stopped in the middle of would stay RUNNING forever: requeue it first.
+    command: sh -c "uv run manage.py requeue_interrupted_tasks && exec uv run manage.py db_worker"
     volumes:
       - ./app/:/app/
       - ./data:/data
