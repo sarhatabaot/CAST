@@ -1,0 +1,9 @@
+# Local-only or mounted at runtime; none of it belongs in the image.
+.venv
+large_files
+static
+_static
+data
+.env
+**/__pycache__
+**/*.pyc
