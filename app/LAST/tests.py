@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
@@ -9,6 +10,7 @@ class ObservedFieldsPlotViewTests(TestCase):
     @patch("LAST.views.plot_fields")
     def test_observed_fields_uses_media_plot_url(self, mock_plot_fields, mock_get_sunset_sunrise):
         mock_get_sunset_sunrise.return_value = (None, None)
+        self.client.force_login(get_user_model().objects.create_user("observer"))
 
         response = self.client.get(reverse("LAST:observed-fields"), {"night": "2026-03-12"})
 

@@ -1,7 +1,7 @@
 from importlib import import_module
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import AnonymousUser
+from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.sites.models import Site
 from django.test import RequestFactory, TestCase, override_settings
@@ -93,7 +93,8 @@ class CandidateActionConfigurationTests(TestCase):
 
     def _render_row(self):
         request = self.factory.get("/candidates/")
-        request.user = AnonymousUser()
+        # A user allowed to send reports, so only the service status can hide the actions.
+        request.user = get_user_model().objects.create_superuser("admin", "admin@example.com", "pass")
         with patch("candidates.views.build_candidate_status_item") as mock_build_item:
             mock_build_item.return_value = {
                 "candidate": self.candidate,
@@ -269,7 +270,7 @@ class CandidateCommentThreadTests(TestCase):
             ).exists()
         )
 
-    def test_anonymous_user_sees_sign_in_note_on_candidate_detail(self):
+    def test_anonymous_user_is_sent_to_log_in_from_candidate_detail(self):
         candidate = Candidate.objects.create(
             ra=45.345,
             dec=9.678,
@@ -277,9 +278,12 @@ class CandidateCommentThreadTests(TestCase):
         )
         self.client.logout()
 
-        response = self.client.get(reverse("candidates:candidate_detail", args=[candidate.id]))
+        url = reverse("candidates:candidate_detail", args=[candidate.id])
+        response = self.client.get(url)
 
-        self.assertContains(response, "Sign in to post a comment.")
+        self.assertRedirects(
+            response, f"{settings.LOGIN_URL}?next={url}", fetch_redirect_response=False
+        )
 
     def test_target_detail_renders_matched_candidate_comments(self):
         candidate = Candidate.objects.create(
@@ -329,7 +333,7 @@ class CandidateCommentThreadTests(TestCase):
 
         from django.apps import apps as global_apps
 
-        migration_module = import_module("candidates.migrations.0002_migrate_target_comments_to_candidates")
+        migration_module = import_module("candidates.migrations.0028_migrate_target_comments_to_candidates")
         migration_module.migrate_target_comments_to_candidates(global_apps, None)
         target_comment.refresh_from_db()
 
