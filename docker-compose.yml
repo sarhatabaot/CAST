@@ -108,17 +108,10 @@ services:
       ofelia.job-exec.ingest-db.schedule: "0 * * * * *"
       ofelia.job-exec.ingest-db.container: "cast-web"
       ofelia.job-exec.ingest-db.command: "uv run manage.py ingest_candidates --cutoff 30 --if-source database"
-      # Daily sequence: download the public TNS catalog (06:30) -> full ingest reconcile
-      # (07:00) -> match candidates against the freshly downloaded catalog (07:30).
-      ofelia.job-exec.tns-download.schedule: "0 30 6 * * *"
-      ofelia.job-exec.tns-download.container: "cast-web"
-      ofelia.job-exec.tns-download.command: "uv run manage.py download_tns_public_objects"
+      # Daily full ingest reconcile.
       ofelia.job-exec.ingest-full.schedule: "0 0 7 * * *"
       ofelia.job-exec.ingest-full.container: "cast-web"
       ofelia.job-exec.ingest-full.command: "uv run manage.py ingest_candidates --cutoff 3 --full"
-      ofelia.job-exec.tns-match.schedule: "0 30 7 * * *"
-      ofelia.job-exec.tns-match.container: "cast-web"
-      ofelia.job-exec.tns-match.command: "uv run manage.py match_candidates_to_tns"
       # Hourly, after the TNS mirror's own sync at :10. Does nothing until TNS_MIRROR_HOST is set.
       ofelia.job-exec.tns-names.schedule: "0 20 * * * *"
       ofelia.job-exec.tns-names.container: "cast-web"

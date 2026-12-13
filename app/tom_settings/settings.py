@@ -474,32 +474,9 @@ ALERT_DATABASE = {
     'user': env.str('EUCLID_TRANSIENTS_RO_USERNAME', default=''),
     'password': env.str('EUCLID_TRANSIENTS_RO_PASSWORD', default=''),
 }
-TNS_TEST = True
+# True sends TNS reports to the sandbox. Set TNS_TEST=False only when reporting for real.
+TNS_TEST = env.bool('TNS_TEST', default=True)
 TNS_API_LOOKUPS_ENABLED = env.bool('TNS_API_LOOKUPS_ENABLED', default=False)
-TNS_PUBLIC_OBJECTS = {
-    'url': env.str(
-        'TNS_PUBLIC_OBJECTS_URL',
-        default='https://www.wis-tns.org/system/files/tns_public_objects/tns_public_objects.csv.zip',
-    ),
-    'user_agent': env.str(
-        'TNS_PUBLIC_OBJECTS_USER_AGENT',
-        default='',
-    ),
-    # A *bot* tns_marker download must POST its api_key (TNS docs); reuse the bot's key.
-    'api_key': env.str('TNS_API_KEY', default=''),
-    'zip_path': env.str(
-        'TNS_PUBLIC_OBJECTS_ZIP_PATH',
-        default=str(BASE_DIR / 'large_files' / 'tns' / 'tns_public_objects.csv.zip'),
-    ),
-    'csv_path': env.str(
-        'TNS_PUBLIC_OBJECTS_CSV_PATH',
-        default=str(BASE_DIR / 'large_files' / 'tns' / 'tns_public_objects.csv'),
-    ),
-    'match_radius_arcsec': env.float(
-        'TNS_PUBLIC_OBJECTS_MATCH_RADIUS_ARCSEC',
-        default=3.0,
-    ),
-}
 # tns-mirror: a local Postgres copy of the TNS public catalog, read with a read-only role.
 # No host = feature off.
 TNS_MIRROR = {

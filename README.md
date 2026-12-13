@@ -82,9 +82,9 @@ The Postgres `db` service is present but **commented out** (SQLite is the defaul
 
 **External data DBs (ClickHouse)** — `LAST_DB` (observed-fields plot) and `FORCED_PHOTOMETRY_DB` (FP tool), each a JSON object.
 
-**External services** — TNS (`TNS_API_KEY`, `TNS_BOT_ID`, `TNS_BOT_NAME`, `TNS_API_LOOKUPS_ENABLED`, and the `TNS_PUBLIC_OBJECTS_*` offline-catalog settings), `ATLAS_API_TOKEN`, `LASAIR_API_KEY`, and Astro-COLIBRI (`ASTRO_COLIBRI_*`).
+**External services** — TNS (`TNS_API_KEY`, `TNS_BOT_ID`, `TNS_BOT_NAME`, `TNS_API_LOOKUPS_ENABLED`, `TNS_TEST`), `ATLAS_API_TOKEN`, `LASAIR_API_KEY`, and Astro-COLIBRI (`ASTRO_COLIBRI_*`).
 
-> ⚠️ `TNS_TEST` (in `settings.py`) routes TNS submissions to the sandbox. Flip it off only when you intend to submit to the real TNS.
+> ⚠️ `TNS_TEST` (default `True`) routes TNS submissions to the sandbox. Set it to `False` only when you intend to submit to the real TNS.
 
 ## Data & migrating from a legacy install
 
@@ -100,9 +100,7 @@ Configured on the `scheduler` service (server timezone, `Asia/Jerusalem`):
 |---|---|
 | every 5 min, `ALERT_SOURCE=folder` | `ingest_candidates --cutoff 1` — ingest new LAST alerts (lock-guarded, watermark-gated) |
 | every minute, `ALERT_SOURCE=database` | `ingest_candidates --cutoff 30` — the same, from euclid's database, by filename |
-| 06:30 | `download_tns_public_objects` — refresh the offline TNS catalog |
 | 07:00 | `ingest_candidates --cutoff 3 --full` — daily full ingest reconcile (ignores the watermark) |
-| 07:30 | `match_candidates_to_tns` — match candidates against the catalog |
 | hourly, at :20 | `sync_tns_names` — name candidates from the TNS mirror (off until `TNS_MIRROR_HOST` is set) |
 
 ## Background tasks (forced photometry)
@@ -134,8 +132,6 @@ sudo docker compose exec web uv run manage.py <command>
 - `build_glade_names [SOURCE]` — build the host-galaxy name lookup from the GLADE+ text file. Needed once per install; until then hosts show as `PGC n` / `GLADE+ n`. Positions and distances come from catsHTM (`/mnt/euclid/catsHTM`).
 - `backfill_host_galaxies [--dry-run]` — find hosts for candidates without one, and fill in or label (photometric or not) the redshifts of the rest. Run after importing a legacy database.
 - `sync_tns_names [--dry-run] [--compare] [--limit N]` — name unnamed candidates from the TNS mirror (`TNS_MIRROR_*` in `.env`). `--compare` also checks existing names against it, writing nothing.
-- `download_tns_public_objects` — download the public TNS catalog.
-- `match_candidates_to_tns [--dry-run]` — match candidates against the local catalog.
 - `regenerate_cutouts [--types ref,new,diff,ps1,sdss] [--limit N] [--dry-run]` — rebuild missing cutout files (`ref/new/diff` from the transients mount; `ps1/sdss` re-fetched from the web). Idempotent.
 
 ## Versioning
