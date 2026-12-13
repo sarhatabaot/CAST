@@ -359,6 +359,35 @@ class ForcedPhotometryTaskTests(TestCase):
         mock_http.assert_not_called()
         mock_lasair.assert_not_called()
 
+    @patch("candidates.tasks.get_ztf_fp")
+    @patch("candidates.tasks.get_atlas_fp")
+    def test_refresh_buttons_queue_instead_of_waiting(self, mock_atlas, mock_ztf):
+        candidate = self._make_candidate()
+        user = get_user_model().objects.create_user("refresher", password="x")
+        self.client.force_login(user)
+        queue = {"default": {"BACKEND": "django_tasks.backends.database.DatabaseBackend"}}
+        with override_settings(TASKS=queue):
+            for url in ("candidates:refresh_atlas", "candidates:refresh_atlas", "candidates:refresh_ztf"):
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.client.post(reverse(url, args=[candidate.id]), {"daysago": "20"})
+                self.assertEqual(response.status_code, 302)
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(reverse("candidates:refresh_atlas", args=[candidate.id]), {"daysago": "x"})
+
+        tasks = DBTaskResult.objects.filter(status=ResultStatus.NEW)
+        # The repeated ATLAS click is not queued twice, and the bad one not at all.
+        self.assertEqual(
+            sorted(t.args_kwargs["args"][1] for t in tasks), ["atlas", "ztf"]
+        )
+        self.assertTrue(all(t.priority > 0 and t.args_kwargs["args"][2] == 20 for t in tasks))
+        mock_atlas.assert_not_called()
+        mock_ztf.assert_not_called()
+
+        # What the worker then does with one.
+        from candidates.tasks import refresh_forced_photometry
+        refresh_forced_photometry.call(candidate.id, "atlas", 20)
+        mock_atlas.assert_called_once_with(candidate, 20)
+
     def test_interrupted_tasks_are_requeued(self):
         from django.core.management import call_command
         from candidates.tasks import run_forced_photometry

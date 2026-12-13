@@ -56,3 +56,35 @@ def queue_forced_photometry(candidate_id: int) -> None:
             run_forced_photometry.enqueue(candidate_id)
     except Exception as e:
         logger.warning("Failed to queue forced photometry for candidate %s: %s", candidate_id, e)
+
+
+# Asked for by a person, so it goes ahead of the forced photometry queued by ingest.
+REFRESH_PRIORITY = 10
+REFRESH_SOURCES = {"atlas": "ATLAS", "ztf": "ZTF"}
+
+
+@task(priority=REFRESH_PRIORITY)
+def refresh_forced_photometry(candidate_id: int, source: str, days_ago: int) -> None:
+    """The Refresh ATLAS / Refresh ZTF buttons: fetch one source's last ``days_ago`` days."""
+    candidate = Candidate.objects.filter(id=candidate_id).first()
+    if candidate is None:
+        logger.warning("refresh_forced_photometry: candidate %s no longer exists", candidate_id)
+        return
+    fetch = {"atlas": get_atlas_fp, "ztf": get_ztf_fp}[source]
+    fetch(candidate, days_ago)
+
+
+def queue_photometry_refresh(candidate_id: int, source: str, days_ago: int) -> bool:
+    """Queue a refresh. False if the same refresh is already waiting."""
+    if source not in REFRESH_SOURCES:
+        raise ValueError(f"Unknown photometry source: {source!r}")
+    args = {"args": [candidate_id, source, days_ago], "kwargs": {}}
+    waiting = DBTaskResult.objects.filter(
+        status=ResultStatus.NEW,
+        task_path=refresh_forced_photometry.module_path,
+        args_kwargs=args,
+    )
+    if waiting.exists():
+        return False
+    refresh_forced_photometry.enqueue(candidate_id, source, days_ago)
+    return True

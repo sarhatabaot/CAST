@@ -32,7 +32,8 @@ from .forms import FileUploadForm
 from .ingestion import process_json_file
 from .models import Candidate, CandidateDataProduct, CandidateAlert, CandidatePhotometry
 from .models.candidate import CLASSIFICATION_CHOICES
-from .photometry_utils import generate_photometry_graph, get_atlas_fp, get_ztf_fp
+from .photometry_utils import generate_photometry_graph
+from .tasks import REFRESH_SOURCES, queue_photometry_refresh
 from .services.enrichment import update_candidate_cutouts
 from .tns_utils import send_tns_report, tns_report_details, set_reported_by_LAST
 from .utils import (
@@ -172,30 +173,45 @@ def delete_candidate_view(request):
     return redirect('candidates:list')
 
 
-@login_required
-def refresh_atlas_view(request, candidate_id):
-    """
-    Query Atlas for photometry for a candidate.
-    Does not add photometry that already exists.
-    """
+def _refresh_photometry(request, candidate_id, source):
+    """Queue a forced-photometry refresh for the worker: ATLAS and ZTF take minutes."""
     candidate = get_object_or_404(Candidate, id=candidate_id)
     return_url = _safe_return_url(request)
+    label = REFRESH_SOURCES[source]
     try:
-        daysago = request.POST.get('daysago')
-        get_atlas_fp(candidate, int(daysago))
-        messages.success(request, f"Atlas photometry was updated for {candidate.name}.")
-    except Exception:
-        logger.exception("Failed to refresh Atlas for candidate %s", candidate.id)
-        messages.error(request, f"Failed to refresh Atlas for {candidate.name}.")
+        days_ago = int(request.POST.get('daysago', ''))
+        if days_ago < 1:
+            raise ValueError
+    except ValueError:
+        messages.error(request, "Days ago must be a whole number of at least 1.")
+    else:
+        try:
+            if queue_photometry_refresh(candidate.id, source, days_ago):
+                messages.success(
+                    request,
+                    f"{label} photometry for {candidate.name} is queued. It usually takes a few "
+                    f"minutes; reload the page to see it.",
+                )
+            else:
+                messages.info(request, f"{label} photometry for {candidate.name} is already queued.")
+        except Exception:
+            logger.exception("Failed to queue %s refresh for candidate %s", label, candidate.id)
+            messages.error(request, f"Failed to queue {label} photometry for {candidate.name}.")
 
-    # Add anchor for the specific candidate
-    if candidate_id:
-        if request.htmx:
-            return render_candidate_row_response(request, candidate)
-        parsed = urlparse(return_url)
-        return_url = urlunparse(parsed._replace(fragment=f"candidate-{candidate_id}"))
+    if request.htmx:
+        return render_candidate_row_response(request, candidate)
+    parsed = urlparse(return_url)
+    return redirect(urlunparse(parsed._replace(fragment=f"candidate-{candidate_id}")))
 
-    return redirect(return_url)
+
+@login_required
+def refresh_atlas_view(request, candidate_id):
+    return _refresh_photometry(request, candidate_id, "atlas")
+
+
+@login_required
+def refresh_ztf_view(request, candidate_id):
+    return _refresh_photometry(request, candidate_id, "ztf")
 
 
 @login_required
@@ -215,33 +231,6 @@ def set_reported_by_last_view(request, candidate_id):
     # Add anchor for the specific candidate
     if candidate_id:
         candidate.refresh_from_db()
-        if request.htmx:
-            return render_candidate_row_response(request, candidate)
-        parsed = urlparse(return_url)
-        return_url = urlunparse(parsed._replace(fragment=f"candidate-{candidate_id}"))
-
-    return redirect(return_url)
-
-
-@login_required
-def refresh_ztf_view(request, candidate_id):
-    """
-    Query ZTF for photometry for a candidate.
-    Does not add photometry that already exists.
-    """
-    candidate = get_object_or_404(Candidate, id=candidate_id)
-    return_url = _safe_return_url(request)
-
-    try:
-        daysago = request.POST.get('daysago')
-        get_ztf_fp(candidate, int(daysago))
-        messages.success(request, f"ZTF photometry was updated for {candidate.name}.")
-    except Exception:
-        logger.exception("Failed to refresh ZTF for candidate %s", candidate.id)
-        messages.error(request, f"Failed to refresh ZTF for {candidate.name}.")
-
-    # Add anchor for the specific candidate
-    if candidate_id:
         if request.htmx:
             return render_candidate_row_response(request, candidate)
         parsed = urlparse(return_url)
