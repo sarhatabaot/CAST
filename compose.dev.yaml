@@ -1,0 +1,54 @@
+# Development: build the image here and run the code from ./app, so changes need no rebuild
+# (restart web after a .py change). Use with compose.yaml:
+#   COMPOSE_FILE=compose.yaml:compose.dev.yaml   (in .env)
+# Rebuild after changing dependencies: sudo docker compose build
+
+services:
+  web:
+    build: ./app
+    image: cast:dev
+    pull_policy: build
+    volumes:
+      - ./app/:/app/
+      - ./app/large_files:/app/large_files
+    depends_on:
+      collect-static:
+        condition: service_completed_successfully
+
+  worker:
+    build: ./app
+    image: cast:dev
+    pull_policy: build
+    volumes:
+      - ./app/:/app/
+      - ./app/large_files:/app/large_files
+
+  migrate:
+    build: ./app
+    image: cast:dev
+    pull_policy: build
+    volumes:
+      - ./app/:/app/
+
+  download-large-files:
+    build: ./app
+    image: cast:dev
+    pull_policy: build
+    volumes:
+      - ./app/:/app/
+      - ./app/large_files:/app/large_files
+
+  # The image has its static files; the mounted code does not.
+  collect-static:
+    build: ./app
+    image: cast:dev
+    pull_policy: build
+    command: uv run manage.py collectstatic --noinput
+    volumes:
+      - ./app/:/app/
+    env_file:
+      - .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"

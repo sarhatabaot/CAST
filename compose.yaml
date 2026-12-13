@@ -1,30 +1,38 @@
+# Deploys CAST from its published image: this file and a .env are all a server needs.
+# For development (code mounted from ./app, image built locally), add compose.dev.yaml:
+#   COMPOSE_FILE=compose.yaml:compose.dev.yaml   (in .env)
+#
+# CAST_IMAGE picks the version: ghcr.io/<owner>/cast:<tag>, or @sha256:<digest> to pin it.
+
+# Fixed, so the volumes (cutouts!) are the same whatever the directory is called.
+name: cast
+
 services:
   download-large-files:
-    build: ./app
+    image: ${CAST_IMAGE:-ghcr.io/erezimm/cast:latest}
+    # Only on request: sudo docker compose run --rm download-large-files
+    profiles: [setup]
     command:
       - uv
       - run
       - python
       - scripts/download_large_files.py
       - --manifest
-      - ${LARGE_FILES_MANIFEST_PATH:-/app/large_files_manifest.json}
+      - ${LARGE_FILES_MANIFEST_PATH:-/app/scripts/large_files_manifest.json}
     volumes:
-      - ./app/:/app/
-      - ./large_files_manifest.json:/app/large_files_manifest.json:ro
+      - ./large_files:/app/large_files
     env_file:
       - .env
     restart: "no"
 
   web:
-    build: ./app
+    image: ${CAST_IMAGE:-ghcr.io/erezimm/cast:latest}
     container_name: cast-web
     restart: unless-stopped
     command: uv run gunicorn tom_settings.wsgi:application -b 0.0.0.0:8000 --worker-class gthread -w 8 --threads 8 --timeout 120 --graceful-timeout 30 --access-logfile - --error-logfile -
     volumes:
-      - ./app/:/app/
       - ./data:/data
-      - ./app/large_files:/app/large_files
-      - static_data:/app/static
+      - ./large_files:/app/large_files
       - media_data:/app/data
       - /mnt/euclid/last/data/transients:/transients:ro
       - /mnt/euclid/catsHTM:/catshtm:ro
@@ -39,8 +47,6 @@ services:
       redis:
         condition: service_healthy
       migrate:
-        condition: service_completed_successfully
-      collect-static:
         condition: service_completed_successfully
     healthcheck:
       test:
@@ -60,15 +66,14 @@ services:
   # rate-limit backoff from fighting parallel requests. Requires
   # TASKS_BACKEND=django_tasks.backends.database.DatabaseBackend in .env.
   worker:
-    build: ./app
+    image: ${CAST_IMAGE:-ghcr.io/erezimm/cast:latest}
     container_name: cast-worker
     restart: unless-stopped
     # A task the worker was stopped in the middle of would stay RUNNING forever: requeue it first.
     command: sh -c "uv run manage.py requeue_interrupted_tasks && exec uv run manage.py db_worker"
     volumes:
-      - ./app/:/app/
       - ./data:/data
-      - ./app/large_files:/app/large_files
+      - ./large_files:/app/large_files
       - media_data:/app/data
     env_file:
       - .env
@@ -152,10 +157,9 @@ services:
   #     retries: 5
 
   migrate:
-    build: ./app
+    image: ${CAST_IMAGE:-ghcr.io/erezimm/cast:latest}
     entrypoint: uv run manage.py migrate
     volumes:
-      - ./app/:/app/
       - ./data:/data
     env_file:
       - .env
@@ -164,20 +168,6 @@ services:
     #     condition: service_healthy
     restart: "no"  # Run once and exit
 
-  collect-static:
-    build: ./app
-    command: uv run manage.py collectstatic --noinput
-    volumes:
-      - ./app/:/app/
-      - static_data:/app/static
-    env_file:
-      - .env
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    restart: "no"
-
 volumes:
   # postgres_data:  # (Postgres disabled; using sqlite)
   media_data:
-  static_data:

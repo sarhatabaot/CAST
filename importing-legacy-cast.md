@@ -105,7 +105,7 @@ DB_DATABASE=/data/db.sqlite3
 # (the Postgres DB_* lines are commented out, kept for easy revert)
 ```
 
-`docker-compose.yml`:
+`compose.yaml`:
 - `web` and `migrate` mount `./data:/data` (the DB lives at `data/db.sqlite3`).
 - The Postgres `db` service, its two `depends_on` refs, and the `postgres_data`
   volume are **commented out** (not deleted) — uncomment all of them + swap the
@@ -199,5 +199,5 @@ by default — the runtime env var is simpler.)*
 
 1. Restore `data/db.sqlite3` from your snapshot (or point `DB_DATABASE` elsewhere).
 2. To revert to Postgres: uncomment the `db` service + `depends_on` + `postgres_data`
-   volume in `docker-compose.yml`, and swap the `.env` DB_* lines back.
+   volume in `compose.yaml`, and swap the `.env` DB_* lines back.
 3. `sudo docker compose up -d --build`.

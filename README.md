@@ -22,31 +22,51 @@ It runs as a **Docker Compose** stack: a Django app served by **gunicorn**, a **
 - Read access to the LAST transients directory (mounted read-only into the `web` container)
 - Credentials for the external services you plan to use: TNS, ATLAS, LASAIR, Astro-COLIBRI, and the LAST / forced-photometry ClickHouse databases
 
-## Quick start
+## Quick start (deploy)
+
+A server needs only `compose.yaml` and a `.env`: the code comes in the published image,
+`ghcr.io/<owner>/cast`. No clone, no build.
 
 ```bash
-# 1. Clone
-git clone https://github.com/erezimm/CAST.git && cd CAST
+mkdir cast && cd cast
+curl -fsSLO https://raw.githubusercontent.com/erezimm/CAST/main/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/erezimm/CAST/main/.env.example
+#    → set at minimum SECRET_KEY, ALLOWED_HOSTS and CAST_IMAGE, plus the service credentials
 
-# 2. Configure environment (see "Configuration" below)
-cp .env.example .env
-#    → set at minimum SECRET_KEY and ALLOWED_HOSTS, plus DB + service credentials
+# compose.yaml mounts the LAST transients (/mnt/euclid/last/data/transients) and catsHTM
+# (/mnt/euclid/catsHTM) read-only; change those two lines if yours are elsewhere.
 
-# 3. Configure the large-file bootstrap (GLADE catalog, TNS catalog, sky fields)
-cp large_files_manifest.example.json large_files_manifest.json
-#    → adjust URLs / destination paths as needed
-
-# 4. Point the transients mount at your data
-#    docker-compose.yml → web service volumes:
-#      - /mnt/euclid/last/data/transients:/transients:ro
-
-# 5. Build and start
-CAST_VERSION=$(date +%Y.%m.%d)-0 docker compose up -d --build
+sudo docker compose up -d
 ```
 
-Then open **http://&lt;host&gt;:8000**.
+Then open **http://&lt;host&gt;:8000**. Migrations run first (the one-shot `migrate` service).
 
-Migrations and static collection run automatically (one-shot `migrate` and `collect-static` services) before `web` starts.
+Host galaxies need a name lookup built once per install from the GLADE+ text file (6.4 GB):
+`sudo docker compose run --rm download-large-files`, then
+`sudo docker compose exec web uv run manage.py build_glade_names`. Or copy
+`large_files/catalogs/glade_names.sqlite3` from another install.
+
+**Versions.** Images are tagged `sha-<commit>` for every build, `<branch>` for the latest of a
+branch, `latest` for the default branch, and `X.Y.Z` for release tags. Pin one in `.env`
+(`CAST_IMAGE=ghcr.io/erezimm/cast:sha-1a2b3c4`, or `@sha256:<digest>`). To upgrade or roll back,
+change it and run `sudo docker compose pull && sudo docker compose up -d`.
+
+The project name is fixed (`name: cast`), so the volumes keep their names wherever the
+directory is. **Never `docker compose down -v`**: the `media_data` volume holds the cutouts.
+
+## Development
+
+From a checkout, add `compose.dev.yaml`: it builds the image locally and mounts `./app` over it.
+Put `COMPOSE_FILE=compose.yaml:compose.dev.yaml` in `.env`, then use `docker compose` as usual:
+
+```bash
+git clone https://github.com/erezimm/CAST.git && cd CAST
+cp .env.example .env    # and add the COMPOSE_FILE line
+sudo docker compose up -d --build
+```
+
+The image is built and tested by GitHub Actions (`.github/workflows/image.yml`) and published
+on pushes to `main` and `docker-minimal`; pull requests are built and tested only.
 
 ## Services
 
@@ -55,10 +75,10 @@ Migrations and static collection run automatically (one-shot `migrate` and `coll
 | `web` | Django app via gunicorn (port 8000) |
 | `worker` | django-tasks worker (`db_worker`) — drains deferred forced-photometry tasks |
 | `redis` | cache backend + ingest lock/watermark |
-| `scheduler` | ofelia cron (5-min ingest; daily TNS download → full ingest → TNS match) |
+| `scheduler` | ofelia cron (ingest, daily reconcile, hourly TNS names) |
 | `migrate` | one-shot — applies DB migrations |
-| `collect-static` | one-shot — `collectstatic` |
-| `download-large-files` | one-shot — fetches catalogs/pickles per the manifest |
+| `download-large-files` | on request (`setup` profile) — fetches the GLADE+ catalog |
+| `collect-static` | development only — `collectstatic` for the mounted code (the image has its own) |
 
 The Postgres `db` service is present but **commented out** (SQLite is the default) — see below to re-enable it.
 
@@ -69,10 +89,12 @@ The Postgres `db` service is present but **commented out** (SQLite is the defaul
 - `SECRET_KEY` — **required** (no default; the app fails to boot without it).
 - `ALLOWED_HOSTS` — **required**, comma-separated.
 - `CAST_VERSION` — CalVer `YYYY.MM.DD-N`, shown on the home page.
+- `CAST_IMAGE` — the image to run (`ghcr.io/<owner>/cast:<tag>` or `@sha256:<digest>`).
+- `COMPOSE_FILE=compose.yaml:compose.dev.yaml` — run from a checkout (development) instead of the published image.
 
 **Database** (SQLite by default)
 - `DB_ENGINE=django.db.backends.sqlite3`, `DB_DATABASE=/data/db.sqlite3` (the file lives in the mounted `./data` dir; WAL mode is enabled automatically).
-- To use **Postgres** instead: set `DB_ENGINE=…postgresql` + `DB_USER/PASSWORD/DATABASE/HOST/PORT`, and uncomment the `db` service, its two `depends_on` references, and the `postgres_data` volume in `docker-compose.yml`.
+- To use **Postgres** instead: set `DB_ENGINE=…postgresql` + `DB_USER/PASSWORD/DATABASE/HOST/PORT`, and uncomment the `db` service, its two `depends_on` references, and the `postgres_data` volume in `compose.yaml`.
 
 **Cache** — `CACHE_BACKEND=django.core.cache.backends.redis.RedisCache`, `CACHE_LOCATION=redis://:<REDIS_PASSWORD>@redis:6379/0`, and `REDIS_PASSWORD` (must match `CACHE_LOCATION`). The ingest lock and watermark also live in this cache.
 
@@ -160,13 +182,17 @@ CAST_VERSION=$(date +%Y.%m.%d)-0 sudo docker compose up -d
 
 ## Development notes
 
-- The stack bind-mounts `./app` into the containers, so **restart `web` after any `.py` change** (`sudo docker compose restart web`). Template/CSS/JS edits show on the next request (no restart needed).
-- Static assets (Plotly, Alpine, favicon, logo) are self-hosted and served by whitenoise; `collect-static` regenerates the hashed manifest on each build.
+- `compose.dev.yaml` bind-mounts `./app` into the containers, so **restart `web` after any `.py` change** (`sudo docker compose restart web`). Template/CSS/JS edits show on the next request (no restart needed). Rebuild after changing dependencies.
+- Static assets (Plotly, Alpine, favicon, logo) are self-hosted and served by whitenoise. The image collects them at build time; in development `collect-static` does it for the mounted code.
 
 ## Large-file bootstrap
 
-Large reference files (GLADE catalog, LAST sky-fields pickle, TNS catalog) are fetched by the one-shot `download-large-files` service before the app starts.
+The GLADE+ catalog, needed once to build the host-galaxy names, is fetched by the
+`download-large-files` service, on request only:
 
-1. Copy `large_files_manifest.example.json` → `large_files_manifest.json`.
-2. Replace placeholder URLs, headers, and destination paths with your real sources.
-3. `docker compose up` runs the download (existing files are skipped by default).
+```bash
+sudo docker compose run --rm download-large-files
+```
+
+It follows `app/scripts/large_files_manifest.json` (in the image) and skips files that exist.
+To use another manifest, mount it and set `LARGE_FILES_MANIFEST_PATH`.
