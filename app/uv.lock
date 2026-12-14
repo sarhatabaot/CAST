@@ -277,6 +277,7 @@ dependencies = [
     { name = "astropy" },
     { name = "astroquery" },
     { name = "beautifulsoup4" },
+    { name = "catshtm-py" },
     { name = "clickhouse-connect" },
     { name = "django-environ" },
     { name = "django-tables2" },
@@ -312,6 +313,7 @@ requires-dist = [
     { name = "astropy", specifier = ">=5.3.4" },
     { name = "astroquery", specifier = ">=0.4.7" },
     { name = "beautifulsoup4", specifier = ">=4.12.3" },
+    { name = "catshtm-py", specifier = ">=0.6,<0.7" },
     { name = "clickhouse-connect" },
     { name = "django-environ", specifier = "==0.12.0" },
     { name = "django-tables2" },
@@ -338,6 +340,22 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "django-debug-toolbar", specifier = ">=6.1.0" }]
+
+[[package]]
+name = "catshtm-py"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "h5py" },
+    { name = "hdf5storage" },
+    { name = "numpy" },
+    { name = "scipy" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/20/35/65a90af5a7d17ddf1168f0002431cf2fd09fedf5df71463959e0e4387678/catshtm_py-0.6.0.tar.gz", hash = "sha256:37ee90e01901572a83a9481ae3be3f1dbdebdbb92aba2ac5e232dfc349bdf8d7", size = 139519, upload-time = "2026-12-13T15:05:22.861Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/cb/d36f9b9140084455856c2c368b1867b29fd88a9ebac18f40c26efa1b1df5/catshtm_py-0.6.0-py3-none-any.whl", hash = "sha256:ea53559642f04f8def8d3f223bbe79fdfbe4585b52c1a1b1081c507c28d42c20", size = 132385, upload-time = "2026-12-13T15:05:21.66Z" },
+]
 
 [[package]]
 name = "certifi"
@@ -952,6 +970,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/28/c4/532123bcd9080e250696779c927f2cb906c8bf3447df98f5ceb8dcded539/h5py-3.16.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:7e420b539fb6023a259a1b14d4c9f6df8cf50d7268f48e161169987a57b737ff", size = 5414598, upload-time = "2026-03-06T13:48:29.49Z" },
     { url = "https://files.pythonhosted.org/packages/c3/d9/a27997f84341fc0dfcdd1fe4179b6ba6c32a7aa880fdb8c514d4dad6fba3/h5py-3.16.0-cp313-cp313-win_amd64.whl", hash = "sha256:18f2bbcd545e6991412253b98727374c356d67caa920e68dc79eab36bf5fedad", size = 3175509, upload-time = "2026-03-06T13:48:31.131Z" },
     { url = "https://files.pythonhosted.org/packages/a5/23/bb8647521d4fd770c30a76cfc6cb6a2f5495868904054e92f2394c5a78ff/h5py-3.16.0-cp313-cp313-win_arm64.whl", hash = "sha256:656f00e4d903199a1d58df06b711cf3ca632b874b4207b7dbec86185b5c8c7d4", size = 2647362, upload-time = "2026-03-06T13:48:33.411Z" },
+]
+
+[[package]]
+name = "hdf5storage"
+version = "0.2.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "h5py" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f3/ae/0180450929889340ae4fdbbd2b4fe979bb79505bf35a6fa7ad725cb0b43a/hdf5storage-0.2.2.tar.gz", hash = "sha256:6cfd031aeba0fdfb9fb1db2aa75b09a8d6b845c98745b4a2c0c8d8d752d58fe7", size = 83213, upload-time = "2025-09-30T16:57:57.817Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4a/8e/d20c50365cd7b2e01bd1a0ed996f159e1d40fbc6d1714026f16fe6639449/hdf5storage-0.2.2-py3-none-any.whl", hash = "sha256:7f6f9a0bab1c3d9967da6dcbdefa30cf8ec0b3cef86810c6aaad3da5c498aa12", size = 77614, upload-time = "2025-09-30T16:57:56.448Z" },
 ]
 
 [[package]]

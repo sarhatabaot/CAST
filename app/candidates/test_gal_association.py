@@ -120,6 +120,15 @@ class GalaxyAssociationTests(TestCase):
         candidate.refresh_from_db()
         self.assertEqual((candidate.host_galaxy, candidate.dist_Mpc), ("PGC 111", 100.0))
 
+    def test_catalog_mounted_late_is_found(self):
+        late = self.dir / "late"
+        late.mkdir()
+        with override_settings(GLADE_PLUS_DIR=late):
+            with self.assertRaises(OSError):
+                associate_galaxy(10.0, 20.0)
+            write_catalog(late)
+            self.assertEqual(associate_galaxy(10.0, 20.0)[0], "PGC 111")
+
     def test_redshift_glade_does_not_vouch_for_is_dropped(self):
         self.assertEqual(associate_galaxy(50.0, -30.0), ("PGC 666", 600.0, None, None))
 
