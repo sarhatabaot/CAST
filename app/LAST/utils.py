@@ -3,7 +3,7 @@ from astropy.time import Time
 from astroplan import Observer
 from astropy.coordinates import EarthLocation
 import astropy.units as u
-from datetime import datetime
+from datetime import datetime, timedelta
 import numpy as np
 from matplotlib import pyplot as plt
 from matplotlib.patches import Polygon
@@ -167,31 +167,55 @@ def get_sunset_sunrise(date_str):
     sunrise = observer.sun_rise_time(date + 1*u.day, which='next')
     return sunset, sunrise
 
+def approximate_sunset(day):
+    """Sunset at LAST in UTC, good to about 2 minutes (NOAA's low-accuracy formula).
+
+    Takes no time, while astropy may first have to download Earth-rotation tables.
+    """
+    g = 2 * np.pi * (day.timetuple().tm_yday - 1) / 365
+    equation_of_time = 229.18 * (0.000075 + 0.001868 * np.cos(g) - 0.032077 * np.sin(g)
+                                 - 0.014615 * np.cos(2 * g) - 0.040849 * np.sin(2 * g))
+    declination = (0.006918 - 0.399912 * np.cos(g) + 0.070257 * np.sin(g)
+                   - 0.006758 * np.cos(2 * g) + 0.000907 * np.sin(2 * g))
+    half_day = np.degrees(np.arccos(-np.tan(np.radians(30.052984)) * np.tan(declination)))
+    minutes = 720 - 4 * (35.040677 - half_day) - equation_of_time
+    return datetime(day.year, day.month, day.day) + timedelta(minutes=float(minutes))
+
+
+def current_observing_night():
+    """Return the current observing night as 'YYYY-MM-DD' (previous day before sunset)."""
+    now = datetime.utcnow()
+    if now < approximate_sunset(now):
+        now -= timedelta(days=1)
+    return now.strftime('%Y-%m-%d')
+
+
 def get_fields_per_date(date_str,mounts=['01', '02', '03', '05', '06', '07', '08', '09', '10']):
     client = connect_to_clickhouse()
     sunset, sunrise = get_sunset_sunrise(date_str)
     sunset = format_time_no_ms(sunset)
     sunrise = format_time_no_ms(sunrise)
+    # One query for all mounts: a query each took most of the time. The table is sorted by
+    # rediskey, so match on its start.
+    prefix = 'unitCS.set.GeneralStatus:'
+    any_mount = ' OR '.join(f"rediskey LIKE '{prefix}{mount}%'" for mount in mounts)
+    query_result = client.query(f"""
+        SELECT substring(rediskey, {len(prefix) + 1}, 2) AS mount, time, value
+        FROM observatory_operation.operation_strings
+        WHERE ({any_mount})
+        AND value LIKE 'T%observing%'
+        AND time > '{sunset}' AND time < '{sunrise}'
+    """)
+    client.close()
+    df = pd.DataFrame(query_result.result_rows, columns=query_result.column_names)
     records = []
-    for mount in mounts:
-        query = f"""select * FROM observatory_operation.operation_strings  
-                    WHERE rediskey LIKE 'unitCS.set.GeneralStatus:{mount}%' 
-                    AND value LIKE 'T%%observing%%'
-                    AND time > '{sunset}' AND time < '{sunrise}'
-                    """
-        query_result = client.query(query)
-        # query_result = client.query("SHOW TABLES FROM observatory_operation")
-        df = pd.DataFrame(query_result.result_rows, columns=query_result.column_names)
-        if df.empty:
-            continue
-        df['mount'] = mount
+    if not df.empty:
         df['field']= df['value'].apply(lambda x: x[x.find('"')+1:x.rfind('"')])
         df['target'] = df['field'].apply(lambda x: x.split('.')[1] if '.' in x else pd.NA)
         # df['field'] = df['field'].apply(lambda x: int(x.split('.')[0]) if '.' in x else int(x))
         df['field'] = df['field'].apply(lambda x: int(re.sub(r'\D', '', x.split('.')[0])) if re.search(r'\d', x) else pd.NA)
 
-        df_reduced = df[['mount','time', 'field', 'target']]
-        records.append(df_reduced)
+        records.append(df[['mount','time', 'field', 'target']])
     # Combine all into a single DataFrame
     if records == []:
         summary_df = pd.DataFrame(columns=['mount', 'time', 'field', 'target'])
@@ -200,7 +224,6 @@ def get_fields_per_date(date_str,mounts=['01', '02', '03', '05', '06', '07', '08
     summary_df = pd.concat(records, ignore_index=True)
     summary_df['count'] = summary_df['field'].value_counts()
     field_counts = summary_df['field'].value_counts().reset_index()
-    client.close()
     return summary_df,field_counts
 
 
@@ -244,6 +267,10 @@ def plot_fields(date_str=datetime.now().strftime('%Y-%m-%d'), colormap=True):
     plt.tight_layout()
     plot_path = os.path.join(settings.MEDIA_ROOT, "LAST", "plots")
     os.makedirs(plot_path, exist_ok=True)
-    plt.savefig(os.path.join(plot_path, f"{date_str}.png"), dpi=300)
+    # Replaced in one step, so a page never loads a half-written image
+    plot_file = os.path.join(plot_path, f"{date_str}.png")
+    partial_file = f"{plot_file}.{os.getpid()}.tmp"
+    plt.savefig(partial_file, dpi=300, format="png")
     plt.close()
+    os.replace(partial_file, plot_file)
     return plot_path

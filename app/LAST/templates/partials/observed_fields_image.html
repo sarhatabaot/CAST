@@ -1,0 +1,8 @@
+{% if failed %}
+<div class="alert alert-warning">
+    The map of {{ night }} could not be drawn{% if plot_url %}, so this one may be out of date{% endif %}. Reload the page to try again.
+</div>
+{% endif %}
+{% if plot_url %}
+<img src="{{ plot_url }}" alt="Sky Plot for {{ night }}" class="img-fluid rounded shadow-sm">
+{% endif %}

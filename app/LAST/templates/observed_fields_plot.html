@@ -19,7 +19,22 @@
 
     <!-- Plot image -->
     <div class="text-center">
-        <img src="{{ plot_url }}" alt="Sky Plot for {{ night }}" class="img-fluid rounded shadow-sm">
+        {% if needs_drawing %}
+        <!-- Replaced by the plot once it is drawn. Until then: the previous version, if any. -->
+        <div hx-get="{% url 'LAST:observed-fields-image' night %}"
+             hx-trigger="load"
+             hx-swap="outerHTML">
+            <div class="my-4 text-muted" role="status">
+                <span class="spinner-border align-middle mr-2" aria-hidden="true"></span>
+                {% if plot_url %}Updating the map…{% else %}Drawing the map…{% endif %}
+            </div>
+            {% if plot_url %}
+            <img src="{{ plot_url }}" alt="Sky Plot for {{ night }}" class="img-fluid rounded shadow-sm">
+            {% endif %}
+        </div>
+        {% else %}
+        {% include "partials/observed_fields_image.html" %}
+        {% endif %}
     </div>
 
     <!-- Navigation Arrows -->

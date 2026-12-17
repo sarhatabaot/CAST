@@ -123,6 +123,11 @@ services:
       ofelia.job-exec.tns-names.schedule: "0 20 * * * *"
       ofelia.job-exec.tns-names.container: "cast-web"
       ofelia.job-exec.tns-names.command: "uv run manage.py sync_tns_names"
+      # Tonight's observed-fields map, drawn ahead so the page doesn't have to.
+      ofelia.job-exec.observed-fields.schedule: "30 */5 * * * *"
+      ofelia.job-exec.observed-fields.container: "cast-web"
+      ofelia.job-exec.observed-fields.command: "uv run manage.py plot_observed_fields"
+      ofelia.job-exec.observed-fields.no-overlap: "true"
 
   redis:
     image: redis:8.4

@@ -124,6 +124,7 @@ Configured on the `scheduler` service (server timezone, `Asia/Jerusalem`):
 | every 5 min, `ALERT_SOURCE=folder` | `ingest_candidates --cutoff 1` — ingest new LAST alerts (lock-guarded, watermark-gated) |
 | every minute, `ALERT_SOURCE=database` | `ingest_candidates --cutoff 30` — the same, from euclid's database, by filename |
 | 07:00 | `ingest_candidates --cutoff 3 --full` — daily full ingest reconcile (ignores the watermark) |
+| every 5 min | `plot_observed_fields` — draw the current night's observed-fields map |
 | hourly, at :20 | `sync_tns_names` — name candidates from the TNS mirror (off until `TNS_MIRROR_HOST` is set) |
 
 ## Background tasks (forced photometry)
@@ -171,6 +172,7 @@ sudo docker compose exec web uv run manage.py <command>
 - `build_glade_names [SOURCE]` — build the host-galaxy name lookup from the GLADE+ text file. Needed once per install; until then hosts show as `PGC n` / `GLADE+ n`. Positions and distances come from catsHTM (`/mnt/euclid/catsHTM`).
 - `backfill_host_galaxies [--dry-run]` — find hosts for candidates without one, and fill in or label (photometric or not) the redshifts of the rest. Run after importing a legacy database.
 - `sync_tns_names [--dry-run] [--compare] [--limit N]` — name unnamed candidates from the TNS mirror (`TNS_MIRROR_*` in `.env`). `--compare` also checks existing names against it, writing nothing.
+- `plot_observed_fields [--night YYYY-MM-DD]` — draw the observed-fields map of the current (or given) night.
 - `regenerate_cutouts [--types ref,new,diff,ps1,sdss] [--limit N] [--dry-run]` — rebuild missing cutout files (`ref/new/diff` from the transients mount; `ps1/sdss` re-fetched from the web). Idempotent.
 
 ## Versioning
