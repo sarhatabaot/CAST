@@ -1,0 +1,306 @@
+# Replaces this CAST's database with the legacy one, and copies its media (cutouts, uploads). Run on the CAST host:
+#
+#   ansible-playbook -i deploy/inventory.ini -K deploy/import-legacy.yml                   # rehearsal
+#   ansible-playbook -i deploy/inventory.ini -K deploy/import-legacy.yml -e cutover=true   # final
+#
+#   ansible-playbook -i deploy/inventory.ini -K deploy/import-legacy.yml -e legacy_db=deploy/db.sqlite3
+#
+# All replace the database here. Only "final" stops the legacy CAST. The last one imports a copy of
+# its database that is already here: it doesn't connect to the legacy host, so it brings no media.
+# Options (-e): copy_media=false, cast_version=2026.12.17-0, import_dir=/somewhere/with/space
+# See importing-legacy-cast.md.
+
+- name: Check both sides before changing anything
+  hosts: legacy
+  gather_facts: false
+  tasks:
+    - name: Skip the legacy host when importing from a file
+      ansible.builtin.meta: end_play
+      when: legacy_db is defined
+
+    - name: Check the settings
+      ansible.builtin.assert:
+        that:
+          - groups['legacy'] | length == 1
+          - "'CHANGEME' not in legacy_dir"
+          - "'CHANGEME' not in ansible_user"
+          - not (cutover | default(false) | bool) or legacy_stop_commands | length > 0
+        fail_msg: Fill in deploy/inventory.ini (a cutover also needs legacy_stop_commands).
+
+    - name: List the migrations applied to the legacy database
+      ansible.builtin.script:
+        cmd: cast_db.py applied {{ (legacy_dir ~ '/db.sqlite3') | quote }}
+        executable: python3
+      register: legacy_migrations
+      changed_when: false
+
+    - name: Check that we have all of them
+      vars:
+        ours: "{{ query('fileglob', playbook_dir ~ '/../app/candidates/migrations/0*.py')
+                  | map('basename') | map('splitext') | map('first') | list }}"
+        unknown: "{{ legacy_migrations.stdout | from_json | difference(ours) }}"
+      ansible.builtin.assert:
+        that: unknown | length == 0
+        fail_msg: "Not in app/candidates/migrations: {{ unknown | join(', ') }}. See importing-legacy-cast.md, section 2."
+
+    - name: Check that the media (cutouts and uploads) are there
+      ansible.builtin.stat:
+        path: "{{ legacy_dir }}/data/candidates"
+      register: legacy_media
+      failed_when: not (legacy_media.stat.isdir | default(false))
+      when: copy_media | default(true) | bool
+
+- name: Snapshot the legacy CAST
+  hosts: legacy
+  gather_facts: false
+  tasks:
+    - name: Skip the legacy host when importing from a file
+      ansible.builtin.meta: end_play
+      when: legacy_db is defined
+
+    - name: Stop the legacy CAST
+      ansible.builtin.shell: "{{ item }}"
+      loop: "{{ legacy_stop_commands }}"
+      become: true
+      changed_when: true
+      when: cutover | default(false) | bool
+
+    - name: Make a private directory for the snapshot
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: cast-import.
+      register: legacy_tmp
+
+    - name: Snapshot the database
+      ansible.builtin.script:
+        cmd: cast_db.py snapshot {{ (legacy_dir ~ '/db.sqlite3') | quote }} {{ legacy_tmp.path }}/snapshot.sqlite3
+        executable: python3
+
+- name: Import into this CAST
+  hosts: cast
+  gather_facts: false
+  become: true
+  vars:
+    project_dir: "{{ playbook_dir | dirname }}"
+    import_dir: "{{ lookup('env', 'HOME') }}/cast-import"
+    db: "{{ project_dir }}/data/db.sqlite3"
+    helper: "{{ playbook_dir }}/cast_db.py"
+    legacy_host: "{{ groups['legacy'] | first }}"
+    legacy: "{{ hostvars[legacy_host] }}"
+    legacy_ssh: "{{ legacy.ansible_user }}@{{ legacy.ansible_host | default(legacy_host) }}"
+    # rsync runs its own ssh: give it the password if there is one, else let it use a key
+    legacy_password: "{{ legacy.ansible_password | default('', true) }}"
+    legacy_rsh: >-
+      ssh -o StrictHostKeyChecking=yes
+      {{ '-o NumberOfPasswordPrompts=1' if legacy_password else '-o BatchMode=yes' }}
+    legacy_ssh_env: >-
+      {{ {'SSH_ASKPASS': playbook_dir ~ '/askpass.sh', 'SSH_ASKPASS_REQUIRE': 'force',
+          'LEGACY_SSH_PASSWORD': legacy_password} if legacy_password else {} }}
+    manage: [docker, compose, exec, -T, web, uv, run, manage.py]
+    with_media: "{{ legacy_db is not defined and copy_media | default(true) | bool }}"
+  tasks:
+    - name: Check the options
+      ansible.builtin.assert:
+        that: not (cutover | default(false) | bool)
+        fail_msg: cutover stops the legacy CAST before its snapshot, so it can't be used with legacy_db.
+      when: legacy_db is defined
+
+    - name: Name this run
+      ansible.builtin.set_fact:
+        run_dir: "{{ import_dir }}/{{ now(fmt='%Y%m%d-%H%M%S') }}"
+
+    - name: Make its directory (the databases hold password hashes, so private)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: ["{{ import_dir }}", "{{ run_dir }}", "{{ run_dir }}/migrated"]
+      become: false
+
+    # Also serves as a backup of the file, which is never written to.
+    - name: Copy the legacy database file
+      ansible.builtin.command:
+        argv: [python3, "{{ helper }}", snapshot, "{{ legacy_db | realpath }}", "{{ run_dir }}/snapshot.sqlite3"]
+      become: false
+      changed_when: true
+      when: legacy_db is defined
+
+    - name: Fetch the snapshot
+      ansible.builtin.command:
+        argv: [rsync, -e, "{{ legacy_rsh }}", "{{ legacy_ssh }}:{{ legacy.legacy_tmp.path }}/snapshot.sqlite3", "{{ run_dir }}/snapshot.sqlite3"]
+      environment: "{{ legacy_ssh_env }}"
+      become: false
+      changed_when: true
+      when: legacy_db is not defined
+
+    - name: Remove the snapshot from the legacy host
+      ansible.builtin.file:
+        path: "{{ legacy.legacy_tmp.path }}"
+        state: absent
+      delegate_to: "{{ legacy_host }}"
+      become: false
+      when: legacy_db is not defined
+
+    - name: Fetch the media (only what changed since the last run)
+      ansible.builtin.command:
+        argv: [rsync, -a, --exclude=*.sqlite3*, -e, "{{ legacy_rsh }}", "{{ legacy_ssh }}:{{ legacy.legacy_dir }}/data/", "{{ import_dir }}/media/"]
+      environment: "{{ legacy_ssh_env }}"
+      become: false
+      changed_when: true
+      when: with_media
+
+    - name: List the migrations applied to it
+      ansible.builtin.command:
+        argv: [python3, "{{ helper }}", applied, "{{ run_dir }}/snapshot.sqlite3"]
+      become: false
+      register: snapshot_migrations
+      changed_when: false
+
+    - name: Check that we have all of them
+      vars:
+        ours: "{{ query('fileglob', playbook_dir ~ '/../app/candidates/migrations/0*.py')
+                  | map('basename') | map('splitext') | map('first') | list }}"
+        unknown: "{{ snapshot_migrations.stdout | from_json | difference(ours) }}"
+      ansible.builtin.assert:
+        that: unknown | length == 0
+        fail_msg: "Not in app/candidates/migrations: {{ unknown | join(', ') }}. See importing-legacy-cast.md, section 2."
+
+    # Everything up to here, and the migration itself, happens with this CAST still running.
+    - name: Copy the snapshot, to migrate the copy
+      ansible.builtin.command:
+        argv: [python3, "{{ helper }}", snapshot, "{{ run_dir }}/snapshot.sqlite3", "{{ run_dir }}/migrated/db.sqlite3"]
+      changed_when: true
+
+    - name: Set the version shown in CAST
+      ansible.builtin.lineinfile:
+        path: "{{ project_dir }}/.env"
+        regexp: ^CAST_VERSION=
+        line: CAST_VERSION={{ cast_version }}
+      become: false
+      when: cast_version is defined
+
+    - name: Build the image (does nothing when compose.yaml uses a published one)
+      ansible.builtin.command:
+        cmd: docker compose build
+        chdir: "{{ project_dir }}"
+      changed_when: true
+
+    - name: Migrate the copy
+      ansible.builtin.command:
+        argv: [docker, compose, run, --rm, --no-deps, -T, -v, "{{ run_dir }}/migrated:/import", -e, DB_DATABASE=/import/db.sqlite3, migrate]
+        chdir: "{{ project_dir }}"
+      changed_when: true
+
+    - name: Count the rows before and after migrating
+      ansible.builtin.command:
+        argv: [python3, "{{ helper }}", counts, "{{ run_dir }}/{{ item }}"]
+      loop: [snapshot.sqlite3, migrated/db.sqlite3]
+      register: row_counts
+      changed_when: false
+
+    - name: Check that migrating lost nothing
+      ansible.builtin.assert:
+        that: (row_counts.results[0].stdout | from_json) == (row_counts.results[1].stdout | from_json)
+        fail_msg: "Before: {{ row_counts.results[0].stdout }} After: {{ row_counts.results[1].stdout }}"
+        success_msg: "{{ row_counts.results[1].stdout }}"
+
+    - name: Switch to the imported database
+      block:
+        # Never "down -v": that deletes the cutouts.
+        - name: Stop this CAST
+          ansible.builtin.command:
+            cmd: docker compose down
+            chdir: "{{ project_dir }}"
+          changed_when: true
+
+        - name: Back up its database
+          ansible.builtin.command:
+            argv: [python3, "{{ helper }}", snapshot, "{{ db }}", "{{ run_dir }}/backup.sqlite3"]
+          changed_when: true
+          register: backup
+
+        - name: List what was entered only here
+          ansible.builtin.command:
+            argv: [python3, "{{ helper }}", local-only, "{{ run_dir }}/backup.sqlite3", "{{ run_dir }}/migrated/db.sqlite3", "{{ run_dir }}/local-only.csv"]
+          changed_when: true
+          register: local_only
+
+        - name: Remove the old database, with its WAL files
+          ansible.builtin.file:
+            path: "{{ db }}{{ item }}"
+            state: absent
+          loop: ["", -wal, -shm]
+          register: removed
+
+        - name: Put the imported database in place
+          ansible.builtin.command:
+            argv: [python3, "{{ helper }}", snapshot, "{{ run_dir }}/migrated/db.sqlite3", "{{ db }}"]
+          changed_when: true
+
+        - name: Start CAST (waits until the web service is healthy)
+          ansible.builtin.command:
+            cmd: docker compose up -d
+            chdir: "{{ project_dir }}"
+          changed_when: true
+      rescue:
+        - name: Stop what did start
+          ansible.builtin.command:
+            cmd: docker compose down
+            chdir: "{{ project_dir }}"
+          changed_when: true
+
+        - name: Remove the imported database
+          ansible.builtin.file:
+            path: "{{ db }}{{ item }}"
+            state: absent
+          loop: ["", -wal, -shm]
+          when: removed is defined and backup is succeeded
+
+        - name: Restore the backup
+          ansible.builtin.command:
+            argv: [python3, "{{ helper }}", snapshot, "{{ run_dir }}/backup.sqlite3", "{{ db }}"]
+          changed_when: true
+          when: removed is defined and backup is succeeded
+
+        - name: Start the previous CAST
+          ansible.builtin.command:
+            cmd: docker compose up -d
+            chdir: "{{ project_dir }}"
+          changed_when: true
+
+        - name: Report the failure
+          ansible.builtin.fail:
+            msg: >-
+              The import failed (see the error above); the previous database is back in use.
+              {{ 'The legacy CAST is still stopped: start it again.' if cutover | default(false) | bool else '' }}
+
+    - name: Copy the media into its volume
+      ansible.builtin.command:
+        argv: [docker, cp, "{{ import_dir }}/media/.", "cast-web:/app/data/"]
+      changed_when: true
+      when: with_media
+
+    - name: Fill in cutouts, host galaxies and TNS names
+      ansible.builtin.command:
+        argv: "{{ manage + [item] }}"
+        chdir: "{{ project_dir }}"
+      loop: [regenerate_cutouts, backfill_host_galaxies, sync_tns_names]
+      register: filled
+      changed_when: true
+
+    - name: Wait for recent alerts to be ingested and all health checks to pass
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8000/health/
+      register: health
+      until: health is succeeded
+      retries: 60
+      delay: 30
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "Imported: {{ row_counts.results[1].stdout }}"
+          - "Entered only here: {{ local_only.stdout }} entries, in {{ run_dir }}/local-only.csv"
+          - "Previous database: {{ run_dir }}/backup.sqlite3"
+          - "{{ filled.results | map(attribute='stdout_lines') | flatten }}"
+          - Now check login, the candidate list, plots and cutouts in a browser.

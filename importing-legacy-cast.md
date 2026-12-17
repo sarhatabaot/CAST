@@ -9,39 +9,81 @@ app but on SQLite in a mounted `data/` dir with media in a `media_data` volume.
 (cutouts). They are a pair — the DB stores *relative* file paths; the media files
 hold the bytes. Bring only the DB and every cutout is a broken link.
 
-> **Already have the local `data/db.sqlite3` staged?** Steps 2–3 (migration
-> reconciliation and the SQLite switch) are already baked into this branch, so you can
-> **skip to [§5 Deploy & migrate](#5-deploy--migrate)**. For a *clean* re-run, first
-> restore the file from your pristine snapshot (`cp <snapshot> data/db.sqlite3`) so
-> `migrate` starts from `0027` rather than an already-migrated DB.
+The legacy database **replaces** the one here. Never merge the two: their ids differ.
+
+## The playbook
+
+[deploy/import-legacy.yml](deploy/import-legacy.yml) does steps 1 and 4–6 below. Run it on the
+CAST host, from this checkout. It needs `ansible` and `rsync` here, Python 3 on both hosts, and
+SSH access to the legacy host (key or password) as a user that can read its database and media.
+
+```bash
+cp deploy/inventory.example.ini deploy/inventory.ini   # then fill in the host, user and path
+
+ssh <user>@<legacy host> true      # once, to accept its host key
+# Only without an SSH key:
+read -rsp 'Legacy SSH password: ' LEGACY_SSH_PASSWORD && export LEGACY_SSH_PASSWORD
+
+# Rehearsal: the legacy CAST keeps running
+ansible-playbook -i deploy/inventory.ini -K deploy/import-legacy.yml
+# Final: also stops the legacy CAST first (set legacy_stop_commands in inventory.ini)
+ansible-playbook -i deploy/inventory.ini -K deploy/import-legacy.yml -e cutover=true
+
+# Or from a copy of the legacy database that is already here; needs no access to the legacy host
+ansible-playbook -i deploy/inventory.ini -K deploy/import-legacy.yml -e legacy_db=deploy/db.sqlite3
+```
+
+> **Every run replaces the database here**, rehearsals included. Until the cutover, whatever
+> people enter in this CAST is lost at the next import.
+
+- It stops before changing anything if the legacy database has `candidates` migrations that
+  this repo doesn't (step 2).
+- It migrates a *copy* while CAST is still running, and checks that no rows were lost. CAST is
+  down only for the swap. If CAST then fails to start, the previous database is restored.
+- Each run keeps its files in `~/cast-import/<time>/`: `snapshot.sqlite3` (legacy),
+  `backup.sqlite3` (the database it replaced) and `local-only.csv` (marks, comments, TNS names
+  and accounts that were only here, to re-enter by hand if they matter). The databases contain
+  password hashes: delete them when no longer needed.
+- `legacy_db` brings no media: missing ref/new/diff cutouts are regenerated from the transients
+  mount, but PS1/SDSS ones need the optional command in step 6, and uploaded files are missing.
+  The file itself is never written to.
+- Options: `-e copy_media=false` (skip cutouts and uploads), `-e cast_version=2026.12.17-0`,
+  `-e import_dir=/path` (needs room for the database three times, and all the media).
+
+**By hand, after the final run:**
+
+- [ ] Go through the checklist in step 8.
+- [ ] Redirect the old address to the new one.
+- [ ] Make sure only one instance can send TNS and Astro-COLIBRI reports.
+- [ ] Keep the legacy CAST stopped but intact for a few weeks, as a way back.
+
+The rest of this page is the same by hand, and explains why.
 
 ---
 
 ## 0. Prerequisites
 
-- This repo checked out, Docker + Docker Compose available (commands below use
+- This repo checked out, with a working `.env`; Docker + Docker Compose (commands below use
   `sudo docker …`).
-- The legacy **`db.sqlite3`** file.
-- Ideally the legacy **media directory** (`<legacy>/data/candidates/…`). If you
-  can't get it, cutouts are regenerated locally in Step 6.
-- The `/transients` data mount available on the host
-  (`/mnt/euclid/last/data/transients`) — needed to regenerate `ref/new/diff`
-  cutouts and for ongoing ingest.
+- The legacy **`db.sqlite3`** and **media directory** (`<legacy>/data/`). If the media is gone,
+  most cutouts can be regenerated (step 6).
+- The transients mount (`/mnt/euclid/last/data/transients`), for cutouts, and catsHTM
+  (`/mnt/euclid/catsHTM`), for host galaxies.
+- `glade_names.sqlite3`, built once per install: see the README.
 
 ---
 
-## 1. Obtain the legacy SQLite DB safely
+## 1. Snapshot the legacy database
 
-Do **not** `cp` a database that's being written to — a plain copy can be torn, and
-a WAL-mode DB needs its `-wal`/`-shm` sidecars. Either:
+Do **not** `cp` a database that is being written to: the copy can be torn, and a WAL-mode
+database also needs its `-wal`/`-shm` files. Take a consistent snapshot instead:
 
-- Quiesce the legacy app (stop web + ingest cron), then copy the file, **or**
-- Take a consistent online snapshot:
-  ```bash
-  sqlite3 /path/to/legacy/db.sqlite3 ".backup /tmp/cast_snapshot.sqlite3"
-  ```
+```bash
+sqlite3 /path/to/legacy/db.sqlite3 ".backup /tmp/cast_snapshot.sqlite3"
+```
 
-Keep a second copy as a rollback point — migrations rewrite the file in place.
+For the final import, stop the legacy web app and ingest cron first, so nothing is entered after
+the snapshot. Keep the snapshot: migrations rewrite the file they run on.
 
 ---
 
@@ -89,7 +131,7 @@ DB_ENGINE=django.db.backends.sqlite3 DB_DATABASE=/tmp/throwaway.sqlite3 \
 ```
 
 **What `migrate` will do against the live DB:** `candidates 0001–0027` are already
-applied (names match — no fakes), so it applies only `0028` + `0029`, **plus** the
+applied (names match — no fakes), so it applies only `0028` onwards, **plus** the
 third-party framework catch-up (this branch pins newer `tomtoolkit`, so e.g.
 `tom_targets 0022–0030` run against your data). That's expected — run it on the
 copy first.
@@ -116,52 +158,55 @@ DB_DATABASE=/data/db.sqlite3
 
 ---
 
-## 4. Place the DB
+## 4. Replace the DB
+
+Stop CAST, and back up what is there. **Never `down -v`**: it deletes the cutouts.
 
 ```bash
-mkdir -p data
-cp /tmp/cast_snapshot.sqlite3 data/db.sqlite3   # git-ignored (data/ + *.sqlite3)
+sudo docker compose down
+sudo sqlite3 data/db.sqlite3 ".backup $HOME/cast_before_import.sqlite3"
+sudo rm -f data/db.sqlite3 data/db.sqlite3-wal data/db.sqlite3-shm
+sudo cp /tmp/cast_snapshot.sqlite3 data/db.sqlite3     # git-ignored (data/ + *.sqlite3)
 ```
+
+A `-wal` file left from the old database can corrupt the new one, hence the `rm`.
 
 ---
 
 ## 5. Deploy & migrate
 
 ```bash
-CAST_VERSION=$(date +%Y.%m.%d)-0 sudo docker compose up -d --build
-sudo docker compose logs -f migrate    # watch the migration pass
+sudo docker compose up -d --build      # --build matters only with compose.dev.yaml
+sudo docker compose logs migrate
 ```
 
-The `migrate` service applies `candidates 0028/0029` + the `tom_*` catch-up, then
-`collect-static` runs and `web` comes up. **If migrate fails:** restore and retry:
-```bash
-cp /tmp/cast_snapshot.sqlite3 data/db.sqlite3
-```
+The `migrate` service runs first, then `web` comes up. **If it fails,** repeat step 4 (without
+the backup line) with the snapshot, or with your backup to go back.
 
 ---
 
-## 6. Restore cutouts (media)
+## 6. Restore the media, and catch up
 
-The DB rows point at `candidates/<name>/<file>` under `MEDIA_ROOT`, but the fresh
-`media_data` volume is empty. Two paths:
+The database points at files under `MEDIA_ROOT` (the `media_data` volume): cutouts in
+`candidates/`, and files uploaded for targets. Copy the legacy tree into it:
 
-**A. You have the legacy media tree** — copy it into the volume:
 ```bash
-sudo docker cp /path/to/legacy/data/candidates cast-web:/app/data/
+sudo docker cp /path/to/legacy/data/. cast-web:/app/data/
 ```
 
-**B. Regenerate locally** (what to do when the old media is gone). `ref/new/diff`
-rebuild from the `/transients` mount for free; `ps1/sdss` are re-fetched from the
-web. Idempotent (skips cutouts whose file already exists); newest-per-type wins in
-the UI, so old broken rows are shadowed automatically.
+Then fill the gaps. All three are safe to rerun:
+
 ```bash
-# trial:
-sudo docker compose exec web uv run manage.py regenerate_cutouts --limit 20 --dry-run
-# full local rebuild (ref/new/diff, no network):
-sudo docker compose exec web uv run manage.py regenerate_cutouts
-# optional web re-fetch (slow / rate-limited):
+sudo docker compose exec web uv run manage.py regenerate_cutouts       # ref/new/diff, from the mount
+sudo docker compose exec web uv run manage.py backfill_host_galaxies
+sudo docker compose exec web uv run manage.py sync_tns_names
+# Optional, slow and rate-limited: ps1/sdss from the web
 sudo docker compose exec -d web uv run manage.py regenerate_cutouts --types ps1,sdss
 ```
+
+Alerts newer than the snapshot: with `ALERT_SOURCE=database` the scheduled ingest picks up the
+last 30 days by itself. With `ALERT_SOURCE=folder`, or after a longer gap, run
+`ingest_candidates --cutoff <days> --full`.
 
 ---
 
@@ -173,8 +218,9 @@ CAST uses **CalVer `YYYY.MM.DD-N`** (build date + same-day build number), expose
 - Runtime source of truth: `CAST_VERSION` in `.env` (read by
   `settings.CAST_VERSION`, surfaced to templates via
   `candidates.context_processors.cast_version`). Defaults to `dev` if unset.
-- **Bump on each deploy:** edit `.env` (`CAST_VERSION=2026.07.16-0`) and restart, or
-  pass it inline: `CAST_VERSION=$(date +%Y.%m.%d)-0 sudo docker compose up -d`.
+- **Bump on each deploy:** edit `.env` (`CAST_VERSION=2026.07.16-0`), then
+  `sudo docker compose up -d`. Setting it on the command line has no effect: the containers
+  read `.env`.
 - Increment the `-N` suffix for multiple builds on the same day.
 
 *(Optional CI automation: bake it at image build with a Dockerfile
@@ -185,19 +231,21 @@ by default — the runtime env var is simpler.)*
 
 ## 8. Post-import verification checklist
 
+- [ ] `http://<host>:8000/health/` says `"ok": true` (ingest may need a few minutes to catch up).
 - [ ] `migrate` completed without error (check `logs migrate`).
 - [ ] Login works; existing accounts present.
 - [ ] Candidate real/bogus + classification state persisted.
 - [ ] Navbar shows the expected `vYYYY.MM.DD-N`.
 - [ ] Candidates list paints fast; photometry plots stream in per row.
 - [ ] Cutouts render (after Step 6). Spot-check a few candidates.
-- [ ] A fresh ingest run still works: `sudo docker compose exec web uv run manage.py ingest_candidates --cutoff 1`.
+- [ ] New alerts keep arriving.
 
 ---
 
 ## Rollback (to Postgres or a clean DB)
 
-1. Restore `data/db.sqlite3` from your snapshot (or point `DB_DATABASE` elsewhere).
+1. Stop CAST and put your backup in place as in step 4 (the playbook's is
+   `~/cast-import/<time>/backup.sqlite3`).
 2. To revert to Postgres: uncomment the `db` service + `depends_on` + `postgres_data`
    volume in `compose.yaml`, and swap the `.env` DB_* lines back.
 3. `sudo docker compose up -d --build`.

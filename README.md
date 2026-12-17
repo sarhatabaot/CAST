@@ -113,7 +113,7 @@ The Postgres `db` service is present but **commented out** (SQLite is the defaul
 
 - The SQLite DB is `./data/db.sqlite3` (git-ignored). **Back it up before upgrades** — migrations rewrite it in place.
 - Media (cutouts, data products) live in the `media_data` volume, served under `/data/…`.
-- To import an existing **non-docker** CAST deployment — DB snapshot, migration-history reconciliation, the SQLite switch, and cutout regeneration — follow **[importing-legacy-cast.md](importing-legacy-cast.md)**.
+- To import an existing **non-docker** CAST deployment — database, cutouts and uploads, with an Ansible playbook or by hand — follow **[importing-legacy-cast.md](importing-legacy-cast.md)**.
 
 ## Scheduled jobs (ofelia)
 
@@ -178,7 +178,7 @@ sudo docker compose exec web uv run manage.py <command>
 CAST uses CalVer **`YYYY.MM.DD-N`** via `CAST_VERSION` (build date + same-day build number), shown on the home page. Bump it per deploy:
 
 ```bash
-CAST_VERSION=$(date +%Y.%m.%d)-0 sudo docker compose up -d
+sed -i "s/^CAST_VERSION=.*/CAST_VERSION=$(date +%Y.%m.%d)-0/" .env && sudo docker compose up -d
 ```
 
 ## Development notes

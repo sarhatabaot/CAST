@@ -21,3 +21,6 @@ large_files_manifest.json
 
 # Local planning notes
 /plan/
+
+# Real hosts and paths; see deploy/inventory.example.ini
+/deploy/inventory.ini
