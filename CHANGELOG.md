@@ -8,6 +8,7 @@
 - Add an Ansible playbook, `deploy/import-legacy.yml`, that imports a legacy CAST
 - Store each alert whole in the database (`CandidateAlert.content`) instead of as a JSON file. TNS reports and JSON downloads are made from it. Run `fill_alert_content` once for existing alerts
 - Explain on the page when a TNS report can't be made, instead of a server error
+- Say so when TNS rejects a report, with its reasons, instead of "successfully sent"
 - Fix `regenerate_cutouts` failing with "database is locked" once anything else writes to the database
 
 ## 2026-06-22

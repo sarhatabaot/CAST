@@ -1,3 +1,4 @@
+import tempfile
 from importlib import import_module
 
 from django.contrib.auth import get_user_model
@@ -381,3 +382,28 @@ class TNSReportCheckTests(TestCase):
 
         self.assertContains(response, "non-detection limit is 0 mag")
         submit.assert_not_called()
+
+    @patch("candidates.tns_utils._wait_for_tns_reply")
+    @patch("candidates.tns_utils._submit_tns_report", return_value="77")
+    @patch("candidates.tns_utils.tns_report_details")
+    def test_the_reporter_is_told_when_tns_rejects_it(self, details, submit, reply):
+        details.return_value = self.report(20.5)
+        reply.return_value = {"status": "failed", "feedback": {"at_report": [
+            {"discovery_datetime": {"value": {"5": {"message": "Date is <in> the future.", "message_id": 5}}}}
+        ]}}
+        user = get_user_model().objects.create_superuser(
+            "admin", "admin@example.com", "pass", first_name="Ada", last_name="Lovelace"
+        )
+        self.client.force_login(user)
+
+        with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            response = self.client.post(
+                reverse("candidates:send_tns_report", args=[self.candidate.id]), follow=True
+            )
+
+        self.assertContains(response, "TNS rejected the report")
+        self.assertContains(response, "Date is &lt;in&gt; the future.")
+        self.assertNotContains(response, "successfully sent")
+        self.candidate.refresh_from_db()
+        self.assertFalse(self.candidate.reported_by_LAST)
+        self.assertTrue(self.candidate.data_products.filter(name="failed_tns_77.json").exists())

@@ -534,6 +534,27 @@ class TNSReportRefused(ValueError):
     """A report CAST will not send, with the reason to show the user."""
 
 
+class TNSReportRejected(Exception):
+    """A report that TNS received and turned down, with TNS's reasons to show the user."""
+
+    def __init__(self, feedback):
+        reasons = list(dict.fromkeys(_feedback_messages(feedback)))
+        super().__init__(" ".join(reasons[:5]) or "TNS gave no reason that CAST could read.")
+
+
+def _feedback_messages(feedback):
+    """Every "message" text in TNS's feedback, which nests them under the fields they are about."""
+    if isinstance(feedback, dict):
+        for key, value in feedback.items():
+            if key == "message" and isinstance(value, str):
+                yield value
+            else:
+                yield from _feedback_messages(value)
+    elif isinstance(feedback, list):
+        for value in feedback:
+            yield from _feedback_messages(value)
+
+
 def check_report(report_data: Dict) -> None:
     """Refuse reports TNS would get wrong. A non-detection limit of 0 mag is no limit at all."""
     non_detection = report_data.get("at_report", {}).get("non_detection", {})
@@ -561,6 +582,10 @@ def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optiona
 
     Returns:
         None: Updates candidate in-place and saves feedback as data products
+
+    Raises:
+        TNSReportRefused: CAST would not send it
+        TNSReportRejected: TNS turned it down; its feedback is saved as a data product
     """
     if candidate.reported_by_LAST:
         logger.info(f"Candidate {candidate.id} already reported to TNS, skipping")
@@ -579,7 +604,12 @@ def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optiona
 
         # Step 4: Process feedback and update candidate
         _process_tns_feedback(candidate, report_id, feedback_result, first_name, last_name)
+        if feedback_result["status"] == "failed":
+            raise TNSReportRejected(feedback_result["feedback"])
 
+    except TNSReportRejected as e:
+        logger.warning(f"TNS rejected the report for candidate {candidate.id}: {e}")
+        raise
     except TNSReportRefused as e:
         logger.warning(f"TNS report for candidate {candidate.id} refused: {e}")
         raise
