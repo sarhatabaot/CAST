@@ -126,7 +126,9 @@ class Command(BaseCommand):
         stats = {t: {"made": 0, "skipped": 0, "no_source": 0, "failed": 0} for t in types}
         processed = 0
 
-        for candidate in qs.iterator():
+        # A list, not .iterator(): on SQLite an open cursor pins this connection to the moment it
+        # started, so after anyone else writes, every write here fails ("database is locked").
+        for candidate in list(qs):
             processed += 1
             last_alert = None  # lazily fetched, only if a local type needs it
 
