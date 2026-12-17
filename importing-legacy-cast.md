@@ -194,9 +194,10 @@ The database points at files under `MEDIA_ROOT` (the `media_data` volume): cutou
 sudo docker cp /path/to/legacy/data/. cast-web:/app/data/
 ```
 
-Then fill the gaps. All three are safe to rerun:
+Then fill the gaps. All are safe to rerun:
 
 ```bash
+sudo docker compose exec web uv run manage.py fill_alert_content       # from the alert source; TNS reports need it
 sudo docker compose exec web uv run manage.py regenerate_cutouts       # ref/new/diff, from the mount
 sudo docker compose exec web uv run manage.py backfill_host_galaxies
 sudo docker compose exec web uv run manage.py sync_tns_names

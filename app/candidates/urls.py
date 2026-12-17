@@ -19,6 +19,7 @@ urlpatterns = [
     path('send_tns/<int:candidate_id>/', views.send_tns_report_view, name='send_tns_report'),
     path('tns_report/<int:candidate_id>/', views.tns_report_view, name='tns_report_details'),
     path('update_cutouts/<int:candidate_id>/', views.update_cutouts_view, name='update_candidate_cutouts'),
+    path('alert/<int:alert_id>/json/', views.alert_json_view, name='alert_json'),
     path('horizon/<int:candidate_id>/', views.horizon_results_fragment, name='horizon_results'),
     path('refresh_atlas/<int:candidate_id>/', views.refresh_atlas_view, name='refresh_atlas'),
     path('refresh_ztf/<int:candidate_id>/', views.refresh_ztf_view, name='refresh_ztf'),

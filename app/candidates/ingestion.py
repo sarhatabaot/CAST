@@ -140,7 +140,7 @@ def process_json_file(file, lasair_enabled: bool = None) -> tuple[int, Ingestion
 
 # Could be a problem if too large...
 def get_json_names_from_db():
-    """Filenames of every alert CAST has. Old-format re-detections keep no JSON, only an alert."""
+    """Filenames of every alert CAST has. Older versions also stored the JSON files."""
     names = set(
         CandidateDataProduct.objects.filter(data_product_type='json')
         .values_list('name', flat=True)

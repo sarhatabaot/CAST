@@ -99,8 +99,8 @@ class IngestFromDatabaseTests(TestCase):
         candidate = Candidate.objects.get(ra=10.0)
         self.assertEqual(candidate.alert.get().filename, "a.json")
         self.assertEqual(candidate.alert.get().fieldid, 1164)
-        with candidate.data_products.get(data_product_type="json").datafile.open() as stored:
-            self.assertEqual(json.load(stored), json.loads(self.alerts["a.json"]))
+        self.assertEqual(candidate.alert.get().content, json.loads(self.alerts["a.json"]))
+        self.assertFalse(candidate.data_products.filter(data_product_type="json").exists())
 
         self.assertEqual(ingest_from_database(cutoff=30).selected, 0)
         self.assertEqual(Candidate.objects.count(), 2)

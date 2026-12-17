@@ -280,11 +280,11 @@
       changed_when: true
       when: with_media
 
-    - name: Fill in cutouts, host galaxies and TNS names
+    - name: Fill in alert content, cutouts, host galaxies and TNS names
       ansible.builtin.command:
         argv: "{{ manage + [item] }}"
         chdir: "{{ project_dir }}"
-      loop: [regenerate_cutouts, backfill_host_galaxies, sync_tns_names]
+      loop: [fill_alert_content, regenerate_cutouts, backfill_host_galaxies, sync_tns_names]
       register: filled
       changed_when: true
 

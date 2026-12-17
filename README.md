@@ -101,7 +101,7 @@ The Postgres `db` service is present but **commented out** (SQLite is the defaul
 
 **Background tasks** — `TASKS_BACKEND=django_tasks.backends.database.DatabaseBackend` so forced photometry runs in the `worker` service. Leave blank to run tasks inline (dev; no worker needed).
 
-**Alert source** — `ALERT_SOURCE=folder` (JSON files, the default) or `database` (euclid's `transients` database; needs `EUCLID_TRANSIENTS_RO_USERNAME` / `_PASSWORD`). To switch either way, edit `.env` and run `sudo docker compose up -d web`. Alerts are never ingested twice. Cutouts need the transients mount in both modes.
+**Alert source** — `ALERT_SOURCE=folder` (JSON files, the default) or `database` (euclid's `transients` database; needs `EUCLID_TRANSIENTS_RO_USERNAME` / `_PASSWORD`). To switch either way, edit `.env` and run `sudo docker compose up -d web`. Alerts are never ingested twice. Each alert is stored whole in CAST's database, so nothing needs the source afterwards. Cutouts need the transients mount in both modes.
 
 **External data DBs (ClickHouse)** — `LAST_DB` (observed-fields plot) and `FORCED_PHOTOMETRY_DB` (FP tool), each a JSON object.
 
@@ -173,6 +173,7 @@ sudo docker compose exec web uv run manage.py <command>
 - `backfill_host_galaxies [--dry-run]` — find hosts for candidates without one, and fill in or label (photometric or not) the redshifts of the rest. Run after importing a legacy database.
 - `sync_tns_names [--dry-run] [--compare] [--limit N]` — name unnamed candidates from the TNS mirror (`TNS_MIRROR_*` in `.env`). `--compare` also checks existing names against it, writing nothing.
 - `plot_observed_fields [--night YYYY-MM-DD]` — draw the observed-fields map of the current (or given) night.
+- `fill_alert_content` — fill in the content of alerts ingested before CAST stored it, which TNS reports need. Run once after upgrading, and after importing a legacy database.
 - `regenerate_cutouts [--types ref,new,diff,ps1,sdss] [--limit N] [--dry-run]` — rebuild missing cutout files (`ref/new/diff` from the transients mount; `ps1/sdss` re-fetched from the web). Idempotent.
 
 ## Versioning

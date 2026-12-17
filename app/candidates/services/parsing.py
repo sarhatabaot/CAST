@@ -49,6 +49,13 @@ class ParsedAlertPayload:
     at_report: dict
     last_report: dict
     filename: str
+    content: dict  # the whole alert, for CandidateAlert.content
+
+
+def load_content(text) -> dict:
+    """The alert's JSON, with null for NaN: that isn't valid JSON, and databases refuse it."""
+    return json.loads(text, parse_constant=lambda _: None)
+
 
 def parse_json_file(file) -> ParsedAlertPayload:
     """
@@ -88,4 +95,5 @@ def parse_json_file(file) -> ParsedAlertPayload:
         at_report=at_report,
         last_report=last_report,
         filename=os.path.basename(file.name),
+        content=load_content(file_content),
     )

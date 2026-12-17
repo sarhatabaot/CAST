@@ -1,4 +1,5 @@
 import logging
+import os
 from collections import defaultdict
 from functools import wraps
 from urllib.parse import urlparse, urlunparse, parse_qs, urlencode
@@ -15,11 +16,11 @@ from django.core.paginator import Paginator
 from django.core.cache import cache
 from django.db.models import Q
 from django.db.models import Subquery, OuterRef, Max, Count
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.http import content_disposition_header, url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.utils.html import format_html
 from django.contrib.sites.shortcuts import get_current_site
@@ -786,7 +787,11 @@ def tns_report_view(request, candidate_id):
         return missing_name_response
 
     user = request.user
-    report = tns_report_details(candidate, user.first_name, user.last_name)
+    try:
+        report = tns_report_details(candidate, user.first_name, user.last_name)
+    except TNSReportRefused as e:
+        messages.error(request, f"Cannot report {candidate.name} to TNS: {e}")
+        return redirect(return_url)
     at_report = report.get('at_report', {})
 
     report_details = {
@@ -861,6 +866,16 @@ def candidate_detail(request, candidate_id):
         'coords': coords,
     }
     return render(request, 'candidates/candidate_detail.html', context)
+
+
+@login_required
+def alert_json_view(request, alert_id):
+    """Download an alert as JSON, made from the database."""
+    alert = get_object_or_404(CandidateAlert, id=alert_id, content__isnull=False)
+    response = JsonResponse(alert.content, json_dumps_params={'indent': 2})
+    filename = os.path.basename(alert.filename or f"alert_{alert.id}.json")
+    response['Content-Disposition'] = content_disposition_header(True, filename)
+    return response
 
 
 @login_required

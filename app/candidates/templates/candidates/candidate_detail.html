@@ -45,13 +45,9 @@ container-fluid px-3
                                     <b>Field:</b> {{ alert.fieldid }}<br>
                                     <b>Sub Image:</b> {{ alert.subimage }}<br>
                                 </p>
-                                {% with candidate.data_products.all as json_files %}
-                                {% for data_product in json_files %}
-                                    {% if data_product.data_product_type == 'json' and data_product.name|slice:":-12" in alert.filename %}
-                                        <a href="{{ data_product.datafile.url }}" class="btn btn-sm btn-primary" download>Download JSON</a>
-                                    {% endif %}
-                                {% endfor %}
-                            {% endwith %}
+                                {% if alert.content %}
+                                    <a href="{% url 'candidates:alert_json' alert.id %}" class="btn btn-sm btn-primary">Download JSON</a>
+                                {% endif %}
                             </div>
                         </div>
                     </div>

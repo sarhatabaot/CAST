@@ -18,6 +18,8 @@ class CandidateAlert(models.Model):
     ref_cutout_filename = models.CharField(max_length=255, null=True, blank=True)
     new_cutout_filename = models.CharField(max_length=255, null=True, blank=True)
     diff_cutout_filename = models.CharField(max_length=255, null=True, blank=True)
+    # The whole alert as received. TNS reports are made from it.
+    content = models.JSONField(null=True, blank=True)
 
     class Meta:
         indexes = [

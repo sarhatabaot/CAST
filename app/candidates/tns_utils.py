@@ -386,7 +386,7 @@ def tns_report_details(candidate, first_name: str, last_name: str, at_type: Opti
     """
     Prepare TNS report details for a candidate.
 
-    Loads the original JSON data for a candidate, modifies it with reporter
+    Reads the alert that created the candidate, modifies it with reporter
     information and optional parameters, and returns the prepared data for
     TNS submission.
 
@@ -400,14 +400,15 @@ def tns_report_details(candidate, first_name: str, last_name: str, at_type: Opti
     Returns:
         dict: Modified JSON data ready for TNS submission
     """
-    # Import here to avoid circular import
-    from .models import CandidateDataProduct
-
-    # Load and parse the JSON data for the candidate
-    dataproduct = CandidateDataProduct.objects.filter(candidate=candidate, data_product_type='json').first()
-    file = dataproduct.datafile
-    file_content = file.read().decode('utf-8')  # Decode to string
-    data = json.loads(file_content)
+    alert = candidate.alert.order_by('id').first()
+    if alert is None:
+        raise TNSReportRefused("CAST has no alert for this candidate, and reports are made from its first alert.")
+    if not alert.content:
+        raise TNSReportRefused(
+            "CAST doesn't have the content of this candidate's first alert, and reports are made from it. "
+            "An administrator can try fill_alert_content."
+        )
+    data = alert.content
 
     # Set the reporter attribution
     data["at_report"]["reporter"] = format_reporter_name(first_name, last_name)

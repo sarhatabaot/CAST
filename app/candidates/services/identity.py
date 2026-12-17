@@ -1,7 +1,6 @@
 import os
 
-from django.core.files import File
-from candidates.models import CandidateAlert, CandidateDataProduct, Candidate
+from candidates.models import CandidateAlert, Candidate
 from candidates.photometry_utils import add_photometry_from_last_report
 from candidates.services.enrichment import add_ToO_names_to_candidate, try_associate_host_galaxy, \
     update_candidate_cutouts
@@ -51,19 +50,9 @@ def handle_candidate_identity(payload, file):
 
     if candidate_exists:
         # ---- Existing candidate path ----
-        save_alert(existing_candidate, discovery_datetime, file.name, last_report)
+        save_alert(existing_candidate, discovery_datetime, file.name, last_report, payload.content)
 
         if last_report:
-            wrapped_file = File(file)
-            wrapped_file.name = payload.filename
-
-            CandidateDataProduct.objects.create(
-                candidate=existing_candidate,
-                datafile=wrapped_file,
-                data_product_type="json",
-                name=wrapped_file.name,
-            )
-
             add_ToO_names_to_candidate(existing_candidate, last_report)
             add_photometry_from_last_report(existing_candidate, last_report)
 
@@ -86,21 +75,12 @@ def handle_candidate_identity(payload, file):
     )
     candidate.save(check_tns=True)
 
-    save_alert(candidate, discovery_datetime, file.name, last_report)
-
-    wrapped_file = File(file)
-    wrapped_file.name = payload.filename
-
-    CandidateDataProduct.objects.create(
-        candidate=candidate,
-        datafile=wrapped_file,
-        data_product_type="json",
-        name=payload.filename,
-    )
+    save_alert(candidate, discovery_datetime, file.name, last_report, payload.content)
 
     return candidate, True
 
-def save_alert(candidate, discovery_datetime, filename, last_report=None):
+
+def save_alert(candidate, discovery_datetime, filename, last_report=None, content=None):
     """
     Save the candidate as an alert in the database.
     """
@@ -108,6 +88,7 @@ def save_alert(candidate, discovery_datetime, filename, last_report=None):
         "candidate": candidate,
         "filename": os.path.basename(filename),
         "discovery_datetime": discovery_datetime,
+        "content": content,
     }
 
     if last_report:

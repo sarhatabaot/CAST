@@ -1,5 +1,15 @@
 # CAST Changes
 
+## 2026-12-17
+- Show the observed-fields page at once, with a spinner while a missing map is drawn. The current night's map is now drawn every 5 minutes by the scheduler (`plot_observed_fields`), with one database query instead of nine
+- Redraw a past night's observed-fields map if it was last drawn before that night ended, instead of keeping it unfinished
+- Restore the colours of the Simbad and Astro-COLIBRI buttons
+- Add `HTTPS_HOST` and `WEB_BIND` to serve CAST at a single HTTPS address, which also fixes logins and other forms over HTTPS
+- Add an Ansible playbook, `deploy/import-legacy.yml`, that imports a legacy CAST
+- Store each alert whole in the database (`CandidateAlert.content`) instead of as a JSON file. TNS reports and JSON downloads are made from it. Run `fill_alert_content` once for existing alerts
+- Explain on the page when a TNS report can't be made, instead of a server error
+- Fix `regenerate_cutouts` failing with "database is locked" once anything else writes to the database
+
 ## 2026-06-22
 - Require authentication on all candidate state-changing views (delete, real/bogus, classification, refresh ATLAS/ZTF, set-reported, add target, Astro-COLIBRI, upload, cutouts), which were previously reachable by anonymous users under the `READ_ONLY` auth strategy
 - Validate candidate action `return_url` values against the current host to prevent open redirects
