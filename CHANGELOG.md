@@ -10,6 +10,7 @@
 - Explain on the page when a TNS report can't be made, instead of a server error
 - Say so when TNS rejects a report, with its reasons, instead of "successfully sent"
 - Fix `regenerate_cutouts` failing with "database is locked" once anything else writes to the database
+- Add requests, server errors and response times per page, TNS report outcomes and failed background tasks to `/health/metrics`, which no longer answers requests that come through the proxy
 
 ## 2026-06-22
 - Require authentication on all candidate state-changing views (delete, real/bogus, classification, refresh ATLAS/ZTF, set-reported, add target, Astro-COLIBRI, upload, cutouts), which were previously reachable by anonymous users under the `READ_ONLY` auth strategy

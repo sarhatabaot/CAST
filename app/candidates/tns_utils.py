@@ -11,6 +11,8 @@ from astropy.time import Time
 from django.conf import settings
 from django.core.files.base import ContentFile
 
+from cast import metrics
+
 logger = logging.getLogger(__name__)
 
 # TNS reporting configuration
@@ -591,6 +593,7 @@ def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optiona
         logger.info(f"Candidate {candidate.id} already reported to TNS, skipping")
         return
 
+    outcome = "failed"
     try:
         # Step 1: Prepare report data
         report_data = tns_report_details(candidate, first_name, last_name, at_type=at_type, comment=comment)
@@ -606,11 +609,14 @@ def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optiona
         _process_tns_feedback(candidate, report_id, feedback_result, first_name, last_name)
         if feedback_result["status"] == "failed":
             raise TNSReportRejected(feedback_result["feedback"])
+        outcome = "sent"
 
     except TNSReportRejected as e:
+        outcome = "rejected"
         logger.warning(f"TNS rejected the report for candidate {candidate.id}: {e}")
         raise
     except TNSReportRefused as e:
+        outcome = "refused"
         logger.warning(f"TNS report for candidate {candidate.id} refused: {e}")
         raise
     except requests.RequestException as e:
@@ -625,6 +631,8 @@ def send_tns_report(candidate, first_name: str, last_name: str, at_type: Optiona
     except Exception as e:
         logger.error(f"Unexpected error during TNS reporting for candidate {candidate.id}: {e}")
         raise
+    finally:
+        metrics.count_tns_report(outcome)
 
 
 def set_reported_by_LAST(candidate_id: str) -> None:

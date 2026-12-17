@@ -69,6 +69,7 @@ def _check_worker():
         "ok": not (stuck or idle),
         "waiting": waiting,
         "running": running.count(),
+        "failed": DBTaskResult.objects.filter(status=ResultStatus.FAILED).count(),
         "oldest_running_seconds": _seconds_since(oldest_running),
         "last_activity_age_seconds": _seconds_since(last_activity),
     }
@@ -172,6 +173,7 @@ def to_prometheus(report):
         "cast_last_ingest_age_seconds": ("scheduler", "last_ingest_age_seconds"),
         "cast_tasks_waiting": ("worker", "waiting"),
         "cast_tasks_running": ("worker", "running"),
+        "cast_tasks_failed": ("worker", "failed"),
         "cast_alerts_not_ingested": ("ingest", "missing"),
         "cast_alerts_not_archived": ("archiver", "missing"),
     }

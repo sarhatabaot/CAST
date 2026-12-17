@@ -145,8 +145,10 @@ from holding its lock while photometry trickles in later.
 
 ## Health checks
 
-`/health/` (JSON) answers 200 when CAST is working and 503 when not; `/health/metrics` gives the
-same in Prometheus format. Both are open, and cached for a minute. The checks:
+`/health/` (JSON) answers 200 when CAST is working and 503 when not. It is open, and cached for a
+minute. `/health/metrics` gives the same in Prometheus format, plus the counters below; it only
+answers requests made directly to CAST (`http://127.0.0.1:8000/health/metrics` on the server), not
+through the proxy. The checks:
 
 | Check | Fails when |
 |---|---|
@@ -157,6 +159,18 @@ same in Prometheus format. Both are open, and cached for a minute. The checks:
 | `archiver` | the alert folder has files that euclid's archiver hasn't put in its database (needs the alert database login) |
 
 A night without alerts is not a failure: CAST is compared with its source, not with the clock.
+
+The counters, which start again from 0 when Redis restarts:
+
+| Metric | Counts |
+|---|---|
+| `cast_http_errors_total` | server errors (5xx), all pages |
+| `cast_http_requests_total` | requests, by `view` and `status` (`2xx`, `4xx`, ...) |
+| `cast_http_request_duration_seconds` | time to answer, by `view` (histogram) |
+| `cast_tns_reports_total` | TNS reports, by `outcome`: `sent`, `refused` (by CAST), `rejected` (by TNS) or `failed` (an error on the way) |
+
+`cast_tasks_failed` is the number of failed background tasks in the database. ATLAS and ZTF problems
+are mostly logged without failing the task, so they don't show there.
 
 ## Management commands
 
