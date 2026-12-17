@@ -90,6 +90,7 @@ The Postgres `db` service is present but **commented out** (SQLite is the defaul
 - `ALLOWED_HOSTS` — **required**, comma-separated.
 - `CAST_VERSION` — CalVer `YYYY.MM.DD-N`, shown on the home page.
 - `CAST_IMAGE` — the image to run (`ghcr.io/<owner>/cast:<tag>` or `@sha256:<digest>`).
+- `HTTPS_HOST` — serve only at `https://<this name>`, behind a proxy that handles HTTPS and sets `X-Forwarded-Proto`; plain HTTP redirects there. Set `WEB_BIND=127.0.0.1` with it, so the proxy is the only way in.
 - `COMPOSE_FILE=compose.yaml:compose.dev.yaml` — run from a checkout (development) instead of the published image.
 
 **Database** (SQLite by default)

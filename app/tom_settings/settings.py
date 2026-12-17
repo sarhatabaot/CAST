@@ -46,6 +46,19 @@ FORCE_SCRIPT_NAME = URL_PREFIX or None
 # Cookies stay at the default path '/' (sent for '/cast/*' too). Scoping them to the
 # prefix is unnecessary and can interfere with the login/CSRF flow behind the proxy.
 
+# The only name CAST is used at, over HTTPS, e.g. "cast.example.org"; plain HTTP and other names
+# redirect there. The proxy must set X-Forwarded-Proto itself, and be the only way in. Empty (the
+# default): plain HTTP, any of ALLOWED_HOSTS.
+HTTPS_HOST = env.str("HTTPS_HOST", default="")
+if HTTPS_HOST:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SECURE_SSL_HOST = HTTPS_HOST
+    # Monitoring asks for these directly, on the host
+    SECURE_REDIRECT_EXEMPT = [rf"^{URL_PREFIX.lstrip('/')}/?health/"]
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
 
 # Application definition
 

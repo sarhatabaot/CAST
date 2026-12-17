@@ -37,7 +37,8 @@ services:
       - /mnt/euclid/last/data/transients:/transients:ro
       - /mnt/euclid/catsHTM:/catshtm:ro
     ports:
-      - "8000:8000"
+      # WEB_BIND=127.0.0.1 when a proxy on this host is the only way in (needed with HTTPS_HOST)
+      - "${WEB_BIND:-0.0.0.0}:8000:8000"
     env_file:
       - .env
     depends_on:
@@ -54,7 +55,7 @@ services:
           "CMD",
           "python",
           "-c",
-          "import sys, urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3); sys.exit(0)",
+          "import urllib.request as r; r.urlopen(r.Request('http://127.0.0.1:8000/', headers={'X-Forwarded-Proto': 'https'}), timeout=3)",
         ]
       interval: 10s
       timeout: 5s
